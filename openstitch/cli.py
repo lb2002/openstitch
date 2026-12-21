@@ -135,6 +135,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--width", type=float, default=None, help="Scale full design to width in mm")
     p.add_argument("--center", action="store_true", help="Center design at hoop origin (0, 0)")
     p.add_argument("--name", default=None)
+    p.add_argument("--stabilizer", default=None, choices=["auto", "cutaway", "tearaway", "none"],
+                   help="Stabilizer (none: looser satin, light underlay)")
+    p.add_argument("--trim-policy", dest="trim_policy", default=None, choices=["minimal", "standard", "alle"],
+                   help="minimal: one colour stitched without trims (connecting threads)")
 
     # edit
     p = sub.add_parser("edit", help="Edit an object's parameters, color, transform, or stitch kind")
@@ -259,6 +263,7 @@ def run_cli(argv: list[str] | None = None) -> int:
             info = op_set_context(
                 d, fabric=args.fabric, hoop=args.hoop, machine=args.machine,
                 needles=args.needles, center=args.center, scale_to_width_mm=args.width, name=args.name,
+                stabilizer=args.stabilizer, trim_policy=args.trim_policy,
             )
             saved = _save_if_project(d, args.file, args.out)
             res = {"project": saved, "design": info}

@@ -142,6 +142,8 @@ TOOLS: list[dict[str, Any]] = [
                 "center": {"type": "boolean", "default": False},
                 "scale_to_width_mm": {"type": "number"},
                 "name": {"type": "string"},
+                "stabilizer": {"type": "string", "description": "auto, cutaway, tearaway, none (none: satin looser, light underlay)"},
+                "trim_policy": {"type": "string", "description": "minimal (one colour: no trims, connecting threads), standard, alle"},
             },
             "required": ["project_path"],
         },
@@ -392,6 +394,8 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> list[dict[str, Any]]:
             center=bool(args.get("center", False)),
             scale_to_width_mm=args.get("scale_to_width_mm"),
             name=args.get("name"),
+            stabilizer=args.get("stabilizer"),
+            trim_policy=args.get("trim_policy"),
         )
         saved = _save_project_out(d, args["project_path"], args.get("out_path"))
         res = {"project": saved, "design": info}

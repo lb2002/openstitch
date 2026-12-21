@@ -12,10 +12,10 @@ from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, P
 from shapely.ops import unary_union
 
 from ..engine.fill import fill_runs, join_covered_runs, radial_sectors
-from ..engine.geom import Pt, clean, dist, lines_of, main_axis_angle, polygons_of, directional_grow
+from ..engine.geom import Pt, clean, dist, lines_of, main_axis_angle, polygons_of, directional_grow, tip_safe_grow
 from ..engine.running import bean_stitch, running_stitch, tie_stitches
 from ..engine.satin import UNDERLAY_STYLES, satin_runs
-from .fabric import fabric_by_id, pull_scale
+from .fabric import StitchProfile, fabric_by_id, pull_scale, stitch_profile
 from .stitchplan import Cmd, ColorBlock, Stitch, StitchPlan, Thread
 
 KNIT_FABRICS = ("jersey", "pique", "fleece", "towel")  # Maschenware: dehnt sich unter dem Stich
@@ -33,6 +33,26 @@ IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
 KNOCKOUT_OVERLAP = 1.0      # mm: so weit läuft die Füllung unter dem Objekt darüber weiter
 KNOCKOUT_MIN_AREA = 4.0     # mm²: kleinere verdeckte Stellen lohnen das Zerschneiden nicht
+
+
+CONTEXT_ATTRS = ("_hoop_mode", "_fabric_id", "_profile", "_hoop_pc_boost", "_density_factor", "_on_fill")
+
+
+def pass_context(child, parent) -> None:
+    """Stoff-/Rahmen-Kontext an ein Hilfsobjekt weitergeben (z. B. Buchstaben eines Texts).
+
+    Ohne das stickten Buchstaben im Text immer mit den Werten für gewebte Baumwolle – auch auf
+    einem Hoodie ohne Vlies."""
+    for a in CONTEXT_ATTRS:
+        if hasattr(parent, a):
+            setattr(child, a, getattr(parent, a))
+
+
+def obj_profile(obj) -> StitchProfile:
+    prof = getattr(obj, "_profile", None)
+    if prof is None:
+        prof = stitch_profile(getattr(obj, "_fabric_id", "woven"))
+    return prof
 
 
 def compose(m2, m1):
@@ -143,7 +163,7 @@ class EmbObject:
 class FillObject(EmbObject):
     geom: Any = None
     angle: float = 45.0
-    spacing: float = 0.42
+    spacing: float = 0.40          # Industrie-Standard Tatami (Probestick Ahornblatt: 0.42 zu licht)
     stitch_len: float = 4.0
     pattern: str = "standard"
     underlay: bool = True
@@ -213,8 +233,31 @@ class FillObject(EmbObject):
             return out
         return self._runs_for(g, start)
 
+    @staticmethod
+    def size_density_factor(g) -> float:
+        """Grosse Flächen etwas lockerer (wie Wilcom/Melco „Auto-Density nach Grösse“): auf 20 cm
+        Fläche summiert sich der Zug jeder Reihe, die Kanten ziehen sich ein und der Stick wird
+        brettig. Bis ~4 cm unverändert, ab ~10 cm +5 %."""
+        try:
+            x0, y0, x1, y1 = g.bounds
+        except Exception:  # noqa: BLE001
+            return 1.0
+        size = min(x1 - x0, y1 - y0)
+        return 1.0 + 0.05 * max(0.0, min(1.0, (size - 40.0) / 60.0))
+
+    @staticmethod
+    def size_pull_factor(g) -> float:
+        """Zug summiert sich über die Reihenlänge: auf sehr grossen Flächen (Jackenrücken) ziehen
+        sich die Kanten nach dem Sticken um fast 1 mm ein. Bis 12 cm unverändert, bei 22 cm doppelt."""
+        try:
+            x0, y0, x1, y1 = g.bounds
+        except Exception:  # noqa: BLE001
+            return 1.0
+        size = min(x1 - x0, y1 - y0)
+        return 1.0 + max(0.0, min(1.0, (size - 120.0) / 100.0))
+
     def _runs_for(self, g, start=None):
-        spacing = self.spacing * getattr(self, "_density_factor", 1.0)
+        spacing = self.spacing * getattr(self, "_density_factor", 1.0) * self.size_density_factor(g)
         # Winkel mit Objekt-Rotation mitdrehen
         a, b, d, e, _, _ = self.transform
         rot = math.degrees(math.atan2(d, a))
@@ -229,6 +272,7 @@ class FillObject(EmbObject):
             # - Grosse Rahmen / Kappen: dichteres Gitter gegen Trampolin-Effekt
             hoop_mode = getattr(self, "_hoop_mode", "medium")
             fab_id = getattr(self, "_fabric_id", "woven")
+            light_ul = obj_profile(self).underlay == "light"
             min_ul_area = 2.0 if hoop_mode in ("large", "jacket", "cap") or fab_id in ("fleece", "towel") else 4.0
             if fab_id == "leather":
                 inset_mm = 0.65
@@ -257,20 +301,27 @@ class FillObject(EmbObject):
                     edge = running_stitch(ring, 3.2)
                     out.append(edge)
                     if lat_mult is not None:
+                        if light_ul:
+                            lat_mult *= 1.3
                         lat = fill_runs(ip.buffer(-0.25), ang + 90, spacing=max(2.0, spacing * lat_mult),
-                                        stitch_len=4.2, pattern="ziegel", start=edge[-1] if edge else cur)
+                                        stitch_len=4.2, pattern="ziegel", start=edge[-1] if edge else cur,
+                                        hidden_travel=False)
                         out.extend(lat)
                         # Bei grossen Rahmen (>200 mm) oder hohem Flor (Fleece/Frottee) gekreuzte zweite Schicht
                         cross_thr = 120.0 if fab_id in ("fleece", "towel") else 350.0
+                        if light_ul:
+                            cross_thr = math.inf   # ohne Vlies: kein zweites Gitter (mehr Faden = mehr Zug)
                         if (hoop_mode in ("large", "jacket") or fab_id in ("fleece", "towel")) and ip.area > cross_thr:
                             lat2 = fill_runs(ip.buffer(-0.35), ang + 45, spacing=4.2 if fab_id in ("fleece", "towel") else 4.5,
-                                             stitch_len=4.8, pattern="ziegel", start=out[-1][-1] if out and out[-1] else cur)
+                                             stitch_len=4.8, pattern="ziegel", start=out[-1][-1] if out and out[-1] else cur,
+                                             hidden_travel=False)
                             out.extend(lat2)
                     if out and out[-1]:
                         cur = out[-1][-1]
         # Rahmen-abhängiger Zuschlag auf die Zugkompensation ("Trampolin-Effekt" in grossen Rahmen / Kappen)
-        hoop_pc_boost = getattr(self, "_hoop_pc_boost", 1.0)
-        top_geom = directional_grow(g, self.pull_comp * hoop_pc_boost, ang)
+        hoop_pc_boost = getattr(self, "_hoop_pc_boost", 1.0) * self.size_pull_factor(g)
+        # Zuschlag nicht über spitze Zacken hinaus (Ahornblatt): dort laufen die Reihen sonst über die Spitze
+        top_geom = tip_safe_grow(g, self.pull_comp * hoop_pc_boost, ang, max_deg=75.0)
         # Soll die Füllung beim nächsten Objekt aufhören (z. B. beim Stiel), dann am gegenüber-
         # liegenden Ende beginnen: Die Reihen laufen so auf das nächste Objekt zu, der Schnitt entfällt.
         hint = getattr(self, "_exit_hint", None)
@@ -372,18 +423,20 @@ class SatinObject(EmbObject):
         eff_spacing = min(spacing, 0.25) if self.puff_3d else spacing
         eff_pc = max(pull_comp, 0.32) if self.puff_3d else pull_comp
         pct = self.pull_pct / 100.0 * getattr(self, "_hoop_pc_boost", 1.0)
-        fab_id = getattr(self, "_fabric_id", "woven")
-        group = fabric_group(fab_id)
+        prof = obj_profile(self)
+        group = prof.group
         ul_style = self.underlay_style
         if ul_style == "auto":
-            ul_style = {"woven": "auto", "light": "auto-knit", "heavy": "auto-heavy"}[group]
+            ul_style = "auto-light" if prof.underlay == "light" or getattr(self, "_on_fill", False) else \
+                {"woven": "auto", "light": "auto-knit", "heavy": "auto-heavy"}[group]
         by_width = self.density_mode == "nach_breite" and not self.puff_3d
         res = satin_runs(
-            g, eff_spacing, eff_pc, self.max_stitch, self.underlay, start, puff_3d=self.puff_3d,
+            g, eff_spacing, eff_pc, min(self.max_stitch, prof.satin_max), self.underlay, start,
+            puff_3d=self.puff_3d,
             underlay_style=ul_style, pull_pct=pct,
             density_group=group if by_width else None,
-            # Objekt-Dichte skaliert die Tabelle (0.40 = Melco-Standard)
-            density_scale=self.spacing / 0.40,
+            # Objekt-Dichte skaliert die Tabelle (0.40 = Melco-Standard), Stoff/Vlies verschieben sie
+            density_scale=self.spacing / 0.40, density_loosen=prof.satin_density_factor,
             end_hint=getattr(self, "_exit_hint", None),
             glyph=self.glyph or getattr(self, "_glyph", "") or _glyph_from_name(self.name),
             glyph_template=self.glyph_template,
@@ -795,12 +848,27 @@ HOOP_NAME_KEYS: dict[str, str] = {
 class Settings:
     min_trim: float = 1.6       # Verbindungen bis hierhin werden direkt weitergestickt
     jump_no_trim: float = 7.0   # bis hierhin: Sprung ohne Schnitt (kurzer Faden, später abknipsen)
+    # Schnitt-Regel: "minimal" = innerhalb einer Farbe nie schneiden (Verbindungsfäden werden am
+    # Schluss von Hand abgeknipst), nur beim Farbwechsel genau ein Schnitt – so will es Linus nach den
+    # Probesticks (Stage Life v5). "standard" = Sprünge über `jump_no_trim` schneiden,
+    # "alle" = jeden Sprung über `min_trim` schneiden (klassisch, viele Schnitte).
+    trim_policy: str = "minimal"
     tie_in: bool = True
     tie_off: bool = True
     max_stitch: float = 12.1    # mm (Maschinengrenze)
     machine_spm: int = 850
     needles: int = 15           # Universal Standard: 15 Nadeln
     machine_name: str = "Universal Standard (DST / PES / EXP · 15 Nadeln)"
+
+    TRIM_POLICIES = ("minimal", "standard", "alle")
+
+    def trim_threshold(self) -> float:
+        """Sprünge länger als das bekommen einen Fadenschnitt (innerhalb einer Farbe)."""
+        if self.trim_policy == "standard":
+            return float(self.jump_no_trim)
+        if self.trim_policy == "alle":
+            return float(self.min_trim)
+        return math.inf
 
 
 @dataclass
@@ -810,7 +878,12 @@ class Design:
     settings: Settings = field(default_factory=Settings)
     name: str = "Unbenannt"
     fabric: str = "woven"       # Stoff-Profil (siehe core.fabric)
+    stabilizer: str = "auto"    # Stickvlies: auto (nach Stoff) | cutaway | tearaway | none
     _cache: dict = field(default_factory=dict, repr=False)
+
+    def profile(self) -> StitchProfile:
+        """Technische Werte für Stoff + Vlies + Rahmen (siehe core.fabric.stitch_profile)."""
+        return stitch_profile(self.fabric, self.stabilizer, self.hoop.pc_boost)
 
     def bounds(self):
         bs = [o.bounds() for o in self.objects if o.visible]
@@ -858,19 +931,37 @@ class Design:
         p = nearest_points(n, g)[0]
         return (p.x, p.y)
 
+    @staticmethod
+    def _lies_on_fill(obj: EmbObject, earlier: list[EmbObject]) -> bool:
+        """Liegt ein Satin/Text ganz auf einer zuvor gestickten Füllung? Dann hält die Füllung den
+        Stoff schon – Profis nehmen oben nur eine leichte Unterlage (sonst zu viele Lagen, hart)."""
+        if obj.kind not in ("satin", "text", "column") or not earlier:
+            return False
+        g = obj.world_geom()
+        if g is None or g.is_empty or g.area <= 0:
+            return False
+        fills = [o.world_geom() for o in earlier if o.kind == "fill"]
+        fills = [f for f in fills if f is not None and not f.is_empty]
+        if not fills:
+            return False
+        under = unary_union(fills)
+        return g.intersection(under).area >= 0.9 * g.area
+
     def object_runs(self, obj: EmbObject, start, later: list[EmbObject] = ()) -> list[list[Pt]]:
         # Rahmen- und Stoffeinflüsse an das Objekt übergeben
         fabric = fabric_by_id(self.fabric)
+        prof = self.profile()
         obj._hoop_mode = self.hoop.mode
         obj._fabric_id = fabric.id
+        obj._profile = prof
         measured = pull_scale(fabric.id)
-        obj._hoop_pc_boost = self.hoop.pc_boost * fabric.pull_factor * measured
-        obj._density_factor = fabric.density_factor
+        obj._hoop_pc_boost = prof.pull_factor
+        obj._density_factor = prof.density_factor
         obj._hidden = self._hidden_under(obj, later)
         obj._exit_hint = self._exit_hint(obj, later)
         hidden_key = "" if obj._hidden is None else f"{obj._hidden.area:.3f}/{obj._hidden.length:.3f}"
         hint_key = "" if obj._exit_hint is None else f"{obj._exit_hint[0]:.1f},{obj._exit_hint[1]:.1f}"
-        key = obj.cache_key(start) + f"|{self.hoop.mode}|{fabric.id}|{measured}|{hidden_key}|{hint_key}"
+        key = obj.cache_key(start) + f"|{self.hoop.mode}|{fabric.id}|{prof.stabilizer}|{measured}|{hidden_key}|{hint_key}|{getattr(obj, '_on_fill', False)}"
         r = self._cache.get((obj.id, key))
         if r is None:
             r = obj.runs(start)
@@ -897,6 +988,7 @@ class Design:
         for i, obj in enumerate(vis):
             if progress:
                 progress(i, len(vis))
+            obj._on_fill = self._lies_on_fill(obj, vis[:i])
             runs = self.object_runs(obj, cur, vis[i + 1:])
             if not runs:
                 continue
@@ -914,8 +1006,21 @@ class Design:
             if g is not None and not g.is_empty and g.geom_type in ("Polygon", "MultiPolygon"):
                 block_geoms.append(g)
             cover = unary_union(block_geoms).buffer(0.1) if block_geoms else None
-            for run in runs:
-                cur_in_block = self._connect(block, cur_in_block, run, cover)
+            # Noch nicht gestickte Flächen derselben Farbe (dieses Objekt vor seinem ersten Lauf,
+            # die folgenden Objekte bis zum Farbwechsel): ein Verbindungsweg darunter verschwindet
+            later_same = []
+            for o2 in vis[i + 1:]:
+                if o2.thread.hex != obj.thread.hex:
+                    break
+                g2 = o2.world_geom()
+                if g2 is not None and not g2.is_empty and g2.geom_type in ("Polygon", "MultiPolygon"):
+                    later_same.append(g2)
+            fut_later = unary_union(later_same) if later_same else None
+            fut_first = unary_union([x for x in (g if g is not None and not g.is_empty and g.geom_type in ("Polygon", "MultiPolygon") else None, fut_later) if x is not None]) \
+                if (fut_later is not None or (g is not None and not g.is_empty)) else None
+            for ri, run in enumerate(runs):
+                cur_in_block = self._connect(block, cur_in_block, run, cover,
+                                             future=fut_first if ri == 0 else fut_later)
                 cur = cur_in_block
         if block is not None and block.stitches:
             self._end_block(block, cur)
@@ -929,10 +1034,16 @@ class Design:
 
     TRAVEL_ON_TOP_MAX = 25.0  # mm: so weit darf ein Verbindungslauf über eigene Farbe laufen
 
-    def _connect(self, block: ColorBlock, cur: Pt | None, run: list[Pt], cover=None) -> Pt:
+    def _connect(self, block: ColorBlock, cur: Pt | None, run: list[Pt], cover=None, future=None) -> Pt:
         s = self.settings
         st = block.stitches
         joined = cur is not None and dist(cur, run[0]) <= s.min_trim
+        if cur is not None and not joined and future is not None:
+            # Weg unter dem, was noch kommt (wie Profis: Verbindung unter dem nächsten Objekt)
+            path = self._travel_under(future, cover, cur, run[0])
+            if path is not None:
+                run = path[:-1] + run
+                joined = True
         if (cur is not None and not joined and cover is not None
                 and dist(cur, run[0]) <= self.TRAVEL_ON_TOP_MAX
                 and self._on_cover(cover, cur, run[0])):
@@ -963,7 +1074,7 @@ class Design:
                         st.append(Stitch(p[0], p[1]))
                 # Kurzer Weg (z. B. zum nächsten Buchstaben): Faden ziehen statt schneiden.
                 # Spart den Trim, die Farbe läuft am Stück; den Faden knipst man danach ab.
-                if dist(cur, run[0]) > s.jump_no_trim:
+                if dist(cur, run[0]) > s.trim_threshold():
                     st.append(Stitch(cur[0], cur[1], Cmd.TRIM))
                 st.append(Stitch(run[0][0], run[0][1], Cmd.JUMP))
                 if s.tie_in:
@@ -999,6 +1110,31 @@ class Design:
         from shapely.ops import substring
         mid = substring(line, 0.5, L - 0.5)
         return mid.difference(cover).length <= 0.02
+
+    def _travel_under(self, future, cover, a: Pt, b: Pt) -> list[Pt] | None:
+        """Steppstich-Weg von a nach b, der unter noch nicht gestickten Flächen derselben Farbe
+        liegt (an den Enden je 0.8 mm Spielraum auf dem Gestickten) – oder None."""
+        from ..engine.fill import inner_path
+        d = dist(a, b)
+        if d <= 1.2:
+            return None
+        pa, pb = Point(a), Point(b)
+        if future.distance(pa) > 0.8 or future.distance(pb) > 0.8:
+            return None
+        region = unary_union([future.buffer(0.05), pa.buffer(0.8), pb.buffer(0.8)])
+        allowed = future if cover is None else unary_union([future, cover])
+        region = region.intersection(allowed.buffer(0.1))
+        # Nur ein Korridor um die Gerade: längere Umwege sind ohnehin nicht erlaubt, und die
+        # Wegsuche bleibt bei grossen Flächen mit vielen Ecken schnell
+        corridor = LineString([a, b]).buffer(max(4.0, 0.5 * d))
+        region = region.intersection(corridor).simplify(0.1, preserve_topology=True)
+        for poly in polygons_of(region):
+            if poly.distance(pa) < 0.05 and poly.distance(pb) < 0.05:
+                for inset in (0.15, 0.05, 0.0):
+                    path = inner_path(poly, a, b, 2.0, inset=inset, max_len=1.6 * d + 4.0)
+                    if path:
+                        return list(path) if dist(path[-1], b) < 1e-6 else list(path) + [b]
+        return None
 
     def _travel_inside(self, cover, a: Pt, b: Pt) -> list[Pt] | None:
         """Steppstich-Weg innerhalb der Flächen derselben Farbe von a nach b (oder None)."""

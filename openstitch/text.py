@@ -24,7 +24,7 @@ from shapely import affinity
 from shapely.geometry import GeometryCollection, LineString, MultiPolygon, Point, Polygon
 from shapely.ops import unary_union
 
-from .core.design import OBJECT_TYPES, EmbObject, FillObject, SatinObject, m_scale
+from .core.design import OBJECT_TYPES, EmbObject, FillObject, SatinObject, m_scale, obj_profile, pass_context
 from .core.stitchplan import Thread
 from .engine.geom import clean, dist, main_axis_angle, polygons_of
 from .fonts_micro import MICRO_NAME, MICRO_SPEC
@@ -34,14 +34,26 @@ from .fonts_micro import pull_comp_for as micro_pull_comp
 from .fonts_micro import text_runs as micro_text_runs
 from .fonts_micro import run_length as micro_run_length
 from .fonts_micro import stroke_width as micro_stroke_width
+from . import inkstitch_fonts as ink
 
 
 SMALL_TEXT_RUN_MM = 4.5   # darunter stickt "auto" Umriss-Schriften als Steppschrift
 
 
+RUN_TEXT_MAX_MM = 4.0      # längster Stich der Steppschrift (Probestick TREEMONT: ~4 mm statt vieler kurzer)
+
+
 def run_stitch_length(cap_mm: float) -> float:
-    """Stichlänge der Steppschrift: kurz genug für die Bögen, lang genug für den Stoff."""
+    """Stichlänge der Steppschrift (alte, gleichmässige Teilung – nur noch für Verbindungsläufe)."""
     return min(1.5, max(0.8, 0.3 * cap_mm))
+
+
+def run_tolerance(cap_mm: float) -> float:
+    """Wie weit ein Stich der Steppschrift von der Mittellinie abweichen darf (mm).
+
+    Kleine Schrift braucht enge Bögen (o, S, 2), aber keine Kurzstiche auf Geraden: die
+    Toleranz wächst mit der Schrift (3 mm hoch → 0.1 mm, ab 6 mm → 0.2 mm)."""
+    return max(0.08, min(0.2, 0.033 * cap_mm))
 
 
 def is_builtin_font(spec: str | None) -> bool:
@@ -121,7 +133,13 @@ def list_fonts() -> dict[str, str]:
             except Exception:
                 continue
     out.pop(MICRO_NAME, None)
-    return {MICRO_NAME: MICRO_SPEC, **dict(sorted(out.items(), key=lambda kv: kv[0].lower()))}
+    # Ink/Stitch-Stickschriften (von Hand digitalisiert), falls Ink/Stitch installiert ist
+    try:
+        stitch_fonts = ink.list_inkstitch_fonts()
+    except Exception:  # noqa: BLE001
+        stitch_fonts = {}
+    return {MICRO_NAME: MICRO_SPEC, **dict(sorted(out.items(), key=lambda kv: kv[0].lower())),
+            **dict(sorted(stitch_fonts.items(), key=lambda kv: kv[0].lower()))}
 
 
 def _font_name(f: TTFont) -> str:
@@ -166,6 +184,9 @@ def default_font() -> str:
 def glyph_shapes(text: str, font_spec: str, height_mm: float, letter_spacing: float = 0.0,
                  line_spacing: float = 1.25):
     """Liefert Liste (zeichen, Polygon-Geometrie, Mittelpunkt-x) in mm; Grundlinie bei y=0."""
+    if ink.is_inkstitch_font(font_spec):
+        return [(ch, unary_union([ink.element_geom(e) for e in els]), cx)
+                for ch, els, cx in ink.layout(text, font_spec, height_mm, letter_spacing)]
     if is_builtin_font(font_spec):
         # Micro-Schrift: Striche mit typischer Säulenbreite als Flächen
         hw = max(micro_stroke_width(height_mm), 0.4) / 2
@@ -235,6 +256,19 @@ def micro_glyph_geoms(text: str, height_mm: float, letter_spacing: float = 0.0):
             for ch, st, cx in micro_layout(text, height_mm, letter_spacing)]
 
 
+def arc_matrix(cx: float, radius: float):
+    """Affine Matrix (shapely-Reihenfolge a, b, d, e, xoff, yoff) eines Zeichens auf dem Bogen."""
+    if not radius:
+        return (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    r = abs(radius)
+    ang = cx / r
+    rot = ang if radius > 0 else -ang
+    c, s_ = math.cos(rot), math.sin(rot)
+    px, py = r * math.sin(ang), (r - r * math.cos(ang)) * (1 if radius > 0 else -1)
+    # zuerst um -cx verschieben, dann drehen, dann an (px, py)
+    return (c, -s_, s_, c, px - c * cx, py - s_ * cx)
+
+
 def arc_layout(glyphs, radius: float):
     """Buchstaben entlang eines Bogens anordnen. radius>0: Bogen oben, <0: unten."""
     if not radius:
@@ -266,7 +300,7 @@ class TextObject(EmbObject):
     mode: str = "auto"             # auto | satin | fill | run
     density: float = 0.4
     pull_comp: float = 0.18
-    run_repeats: int = 1           # Steppschrift: 0 = einfach, 1 = Bohnenstich (3-fach)
+    run_repeats: int = 0           # Steppschrift: 0 = einfach (Probestick: eine Linie), 1 = Bohnenstich
     kind: str = "text"
 
     PARAMS = (("text", "Text", str, 0, 0, 0),
@@ -286,6 +320,11 @@ class TextObject(EmbObject):
     @property
     def is_micro(self) -> bool:
         return is_builtin_font(self.font)
+
+    @property
+    def is_inkstitch(self) -> bool:
+        """Ink/Stitch-Stickschrift: Säulen, Wege und Reihenfolge kommen aus der Schrift."""
+        return ink.is_inkstitch_font(self.font)
 
     @property
     def cap_mm(self) -> float:
@@ -350,17 +389,88 @@ class TextObject(EmbObject):
             wg = affinity.affine_transform(g, self.transform)
             glyph_strokes.append([[tuple(c) for c in p.coords] for p in wg.geoms])
             thin.append(micro_mark_strokes(ch))
-        runs = micro_text_runs(glyph_strokes, 0.0, run_len=run_stitch_length(cap), glyph_thin=thin)
+        runs = micro_text_runs(glyph_strokes, 0.0, run_len=RUN_TEXT_MAX_MM, glyph_thin=thin,
+                               run_tol=run_tolerance(cap))
         if self.run_repeats > 0:
             from .engine.running import bean_path
             runs = [bean_path(r, int(self.run_repeats)) for r in runs]
         return runs
+
+    def _ink_elements(self):
+        """Elemente der Ink/Stitch-Schrift in Weltkoordinaten (mm), je Zeichen."""
+        key = (self.text, self.font, self.height, self.letter_spacing, self.arc_radius, tuple(self.transform))
+        if getattr(self, "_ikey", None) != key:
+            out = []
+            for ch, els, cx in ink.layout(self.text, self.font, self.height, self.letter_spacing):
+                a1, b1, d1, e1, x1, y1 = arc_matrix(cx, self.arc_radius)
+                a2, b2, d2, e2, x2, y2 = self.transform
+
+                def f(p, a1=a1, b1=b1, d1=d1, e1=e1, x1=x1, y1=y1):
+                    x, y = a1 * p[0] + b1 * p[1] + x1, d1 * p[0] + e1 * p[1] + y1
+                    return (a2 * x + b2 * y + x2, d2 * x + e2 * y + y2)
+                out.append((ch, [e.mapped(f) for e in els]))
+            self._icache = out
+            self._ikey = key
+        return self._icache
+
+    def _ink_runs(self, start=None):
+        """Ink/Stitch-Schrift: Form und Reihenfolge aus der Schrift, Stichwerte aus dem Profil.
+
+        Säulen: Melco-Dichte nach Säulenbreite × Stoff/Vlies, Unterlage nach Breite und Stoff
+        (hin und zurück, der Satin läuft dann wie in der Schrift vom Anfang zum Ende),
+        Zugausgleich des Objekts, Split-Satin über der Maschinengrenze. Verbindungswege der
+        Schrift (gestrichelte Steppstiche) werden mit Toleranz gestickt."""
+        from .engine.running import running_stitch
+        prof = obj_profile(self)
+        boost = getattr(self, "_hoop_pc_boost", 1.0)
+        pc = self.pull_comp * boost
+        ul_style = "auto-light" if prof.underlay == "light" or getattr(self, "_on_fill", False) else \
+            {"woven": "auto", "light": "auto-knit", "heavy": "auto-heavy"}[prof.group]
+        dscale = self.density / 0.40
+        max_st = min(7.0, prof.satin_max)
+        runs: list[list] = []
+        for ch, els in self._ink_elements():
+            cur: list = []
+            for e in els:
+                if e.kind == "satin":
+                    seq = ink.satin_seq(e, pull_comp=pc, density_group=prof.group, density_scale=dscale,
+                                        density_loosen=prof.satin_density_factor, max_stitch=max_st, underlay_style=ul_style)
+                elif e.kind == "run":
+                    seq = ink.run_seq(e)
+                else:
+                    g = ink.element_geom(e)
+                    if g.is_empty:
+                        continue
+                    try:
+                        ang = float(e.attrs.get("angle", 45.0))
+                    except ValueError:
+                        ang = 45.0
+                    o = FillObject(self.thread, geom=g, angle=-ang, spacing=self.density,
+                                   pull_comp=self.pull_comp)
+                    pass_context(o, self)
+                    fr = o.runs(cur[-1] if cur else start)
+                    seq = [p for r in fr for p in r]
+                if len(seq) < 2:
+                    continue
+                if cur and dist(cur[-1], seq[0]) <= 3.0:
+                    # Wie Ink/Stitch: Sprünge unter 3 mm werden gestickt (liegen unter der nächsten Säule)
+                    cur.extend(running_stitch([cur[-1], seq[0]], 2.5)[1:-1])
+                    cur.extend(seq)
+                else:
+                    if cur:
+                        runs.append(cur)
+                    cur = list(seq)
+            if cur:
+                runs.append(cur)
+        return [r for r in runs if len(r) >= 2]
 
     def runs(self, start=None):
         if self.is_run:
             return self._run_runs(start)
         if self.is_micro:
             return self._micro_runs(start)
+        if self.is_inkstitch:
+            return self._ink_runs(start)
         from shapely.ops import nearest_points
         out = []
         cur = start
@@ -387,8 +497,7 @@ class TextObject(EmbObject):
                     ang = 45.0
                     o = FillObject(self.thread, geom=part, angle=ang, spacing=self.density,
                                    pull_comp=self.pull_comp)
-                o._hoop_pc_boost = getattr(self, "_hoop_pc_boost", 1.0)
-                o._density_factor = getattr(self, "_density_factor", 1.0)
+                pass_context(o, self)
                 o._exit_hint = hint
                 rs = o.runs(cur)
                 if rs:
@@ -406,6 +515,8 @@ class TextObject(EmbObject):
         st = self.__dict__.copy()
         st.pop("_gcache", None)
         st.pop("_gkey", None)
+        st.pop("_icache", None)
+        st.pop("_ikey", None)
         return st
 
 

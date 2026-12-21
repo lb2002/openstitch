@@ -444,6 +444,7 @@ def test_short_gaps_between_letters_are_jumps_without_trim():
     t = TextObject(Thread((0, 0, 0), "k"), text="TREEMONT", font=default_font(), height=10, mode="satin")
     d = Design(objects=[t])
     trims = sum(1 for b in d.build_plan().blocks for s in b.stitches if s.cmd == Cmd.TRIM)
+    d.settings.trim_policy = "standard"
     d.settings.jump_no_trim = 0.0          # altes Verhalten: jeder Sprung wird geschnitten
     d.invalidate()
     trims_old = sum(1 for b in d.build_plan().blocks for s in b.stitches if s.cmd == Cmd.TRIM)

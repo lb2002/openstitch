@@ -416,6 +416,8 @@ def _rails_for_branch(poly, prepared_poly, br: Branch, spacing: float, pull_comp
     out = []
     win = max(2, int(round(0.8 / (spacing / 2))))
     hw_line = LineString(br.pts) if len(br.pts) > 1 else None
+    # typische Säulenbreite des Asts: Querschnitte in engen Kurven messen schräg und wären breiter
+    branch_w = 2.0 * float(np.median(br.hw)) if len(br.hw) else 0.0
     bp = np.array(br.pts, float)
     for i in range(n):
         if closed:
@@ -466,7 +468,7 @@ def _rails_for_branch(poly, prepared_poly, br: Branch, spacing: float, pull_comp
         lim = hw * 1.3 + 0.25
         dl, dr = max(dl, -lim), min(dr, lim)
         # Zugausgleich: fester Anteil + Anteil der Säulenbreite (breite Säulen ziehen mehr ein)
-        pc = pull_comp + pull_pct * max(dr - dl, 0.0)
+        pc = pull_comp + pull_pct * max(dr - dl, 0.0) + wide_pull(min(max(dr - dl, 0.0), branch_w))
         dl, dr = dl - pc, dr + pc
         if dr - dl < 0.3:
             continue
@@ -691,6 +693,12 @@ def auto_underlay_style(width_avg: float, knit: bool | str = False) -> str:
     "heavy" = schwere Maschenware (Fleece, Frottee). Auf Maschenware früher die stärkere
     Unterlage: der Stoff dehnt sich unter dem Satin, die Kanten wellen sonst."""
     group = "light" if knit is True else ("woven" if knit is False else knit)
+    if group == "none":
+        # Ohne Stickvlies: Unterlage nur zum Fixieren der Kanten. Ein Zickzack-Gitter bringt selbst
+        # nochmals Faden und Zug in einen Stoff, der nichts hält (Probestick Hoodie ohne Vlies).
+        if width_avg < 1.8:
+            return "mitte"
+        return "kante"
     if group == "heavy":
         # Melco Heavyweight Knits: <2 Zickzack, 2–4 Zickzack+Kante, darüber doppelt (hier Kante+Zickzack)
         if width_avg < 2.0:
@@ -718,6 +726,18 @@ MELCO_DENSITY = {
     "light": ((0.5, 0.48), (1.0, 0.45), (2.0, 0.40), (3.0, 0.37), (4.0, 0.36), (5.0, 0.35), (6.0, 0.34), (7.0, 0.33)),
     "heavy": ((0.5, 0.45), (1.0, 0.42), (2.0, 0.38), (3.0, 0.36), (4.0, 0.35), (5.0, 0.34), (6.0, 0.33), (7.0, 0.30)),
 }
+
+
+MAX_SATIN_SPACING = 0.50   # mm: lockerer deckt Satin nicht mehr (Stoff scheint durch), auch ohne Vlies
+
+
+def table_spacing(width: float, group: str, scale: float = 1.0, loosen: float = 1.0) -> float:
+    """Reihenabstand: Melco-Tabelle × Objekt-Dichte (`scale`, vom Nutzer gewählt) × Stoff/Vlies
+    (`loosen`). Stoff/Vlies lockern höchstens bis MAX_SATIN_SPACING – eine vom Nutzer bewusst
+    lockerer gestellte Dichte bleibt dagegen unangetastet."""
+    base = melco_spacing(width, group) * scale
+    s = base * loosen
+    return s if s <= base else min(s, max(base, MAX_SATIN_SPACING))
 
 
 def melco_spacing(width: float, group: str = "woven") -> float:
@@ -776,9 +796,9 @@ def _edge_walk(cross, inset: float = 0.45) -> list[Pt]:
 
 def _underlay(cross, width_avg: float, spacing: float, style: str = "auto") -> list[Pt]:
     """Unterlage je nach Stil: Mittellauf, Kantenlauf, Zickzack oder Kante + Zickzack."""
-    if style in ("auto", "auto-knit", "auto-heavy"):
+    if style in ("auto", "auto-knit", "auto-heavy", "auto-light"):
         style = auto_underlay_style(width_avg, knit={"auto": "woven", "auto-knit": "light",
-                                                     "auto-heavy": "heavy"}[style])
+                                                     "auto-heavy": "heavy", "auto-light": "none"}[style])
     if style == "kante":
         return _edge_walk(cross)
     centers = [c for c, _, _ in cross]
@@ -843,7 +863,8 @@ def satin_runs(geom, spacing: float = 0.4, pull_comp: float = 0.15, max_stitch: 
                underlay: bool = True, start: Pt | None = None, puff_3d: bool = False,
                underlay_style: str = "auto", pull_pct: float = 0.0,
                end_hint: Pt | None = None, glyph: str = "", glyph_template: str = "auto",
-               density_group: str | None = None, density_scale: float = 1.0) -> SatinResult:
+               density_group: str | None = None, density_scale: float = 1.0,
+               density_loosen: float = 1.0) -> SatinResult:
     """density_group: None = fester Reihenabstand `spacing`; "woven"/"light"/"heavy" = Abstand nach
     Säulenbreite wie Melco (MELCO_DENSITY), mal density_scale."""
     res = SatinResult()
@@ -906,7 +927,7 @@ def satin_runs(geom, spacing: float = 0.4, pull_comp: float = 0.15, max_stitch: 
             wavg = sum(widths) / len(widths)
             seq: list[Pt] = []
             if density_group and not puff_3d:
-                cross = _respace(cross, lambda w: melco_spacing(w, density_group) * density_scale)
+                cross = _respace(cross, lambda w: table_spacing(w, density_group, density_scale, density_loosen))
             if puff_3d:
                 cross = _pinch_end_caps(cross, n_taper=5)
                 seq.extend(_puff_perforation_underlay(cross))
@@ -1014,14 +1035,43 @@ def satin_runs(geom, spacing: float = 0.4, pull_comp: float = 0.15, max_stitch: 
     return res
 
 
+WIDE_PULL_FROM = 5.0      # mm: ab dieser Säulenbreite zusätzlicher Zugausgleich
+WIDE_PULL_PER_MM = 0.02   # mm je Seite und mm Breite darüber (13 mm Säule: +0.16 mm je Seite)
+
+
+def wide_pull(width: float) -> float:
+    """Breite Satinsäulen ziehen sich deutlich stärker ein als schmale (der Faden spannt über
+    eine längere Strecke). Ab 5 mm wächst der Zugausgleich mit der Breite – wie die automatische
+    Zugkompensation professioneller Programme."""
+    return WIDE_PULL_PER_MM * max(0.0, width - WIDE_PULL_FROM)
+
+
+TEMPLATE_DEDUP = 0.30   # mm: zurückgenommene Querschnitt-Enden näher als das werden ausgelassen
+
+
 def _template_pull(poly, cross, pull_comp: float, pull_pct: float):
     """Zugausgleich für Vorlagen-Säulen: beide Seiten quer zur Säule nach aussen schieben."""
     out = []
     for c, L, R in cross:
+        # Vorlagen-Querschnitte, die über die Form hinausragen (Säulenende neben einer Bucht,
+        # z. B. R-Stamm unten), auf die Kante zurücknehmen: sonst liegen dort freie Stiche
+        dL, dR = poly.distance(Point(L)), poly.distance(Point(R))
+        if dL > 0.3 or dR > 0.3:
+            if poly.distance(Point(c)) >= 0.05:
+                continue   # ganzer Querschnitt neben der Form (Vorlage passt hier nicht)
+            if dL > 0.3:
+                L = _clamp_out(poly, c, L, 0.05)
+            if dR > 0.3:
+                R = _clamp_out(poly, c, R, 0.05)
+            c = ((L[0] + R[0]) / 2, (L[1] + R[1]) / 2)
+            if dist(L, R) < 0.5:
+                continue   # nur ein Stummel bliebe: würde an der Ecke Stiche häufen
+            if out and (dist(L, out[-1][1]) < TEMPLATE_DEDUP or dist(R, out[-1][2]) < TEMPLATE_DEDUP):
+                continue   # zurückgenommene Enden fallen auf denselben Eckpunkt: nicht häufen
         w = dist(L, R)
         if w < 1e-9:
             continue
-        pc = pull_comp + pull_pct * w
+        pc = pull_comp + pull_pct * w + wide_pull(w)
         ux, uy = (R[0] - L[0]) / w, (R[1] - L[1]) / w
         L2 = (L[0] - ux * pc, L[1] - uy * pc)
         R2 = (R[0] + ux * pc, R[1] + uy * pc)

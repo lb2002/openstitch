@@ -91,7 +91,7 @@ def simulate_stitchout(design: Design | None, plan: StitchPlan, fabric: Fabric |
     raw: list[dict] = []
     max_stitch = design.settings.max_stitch if design is not None else 12.1
     raw += check_stitch_lengths(t, max_stitch)
-    raw += check_runs(t, design.settings.jump_no_trim if design is not None else 2.0)
+    raw += check_runs(t, design.settings.trim_threshold() if design is not None else 2.0)
     raw += check_needle_pileup(t)
     dens, peak = check_density(t, fabric.max_layers)
     raw += dens

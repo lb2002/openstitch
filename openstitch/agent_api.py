@@ -156,6 +156,8 @@ def summarize_design(design: Design, plan: StitchPlan | None = None) -> dict[str
     return {
         "name": design.name,
         "fabric": design.fabric,
+        "stabilizer": getattr(design, "stabilizer", "auto"),
+        "trim_policy": design.settings.trim_policy,
         "hoop": {
             "name": design.hoop.name,
             "width_mm": design.hoop.width,
@@ -390,11 +392,22 @@ def op_set_context(
     center: bool = False,
     scale_to_width_mm: float | None = None,
     name: str | None = None,
+    stabilizer: str | None = None,
+    trim_policy: str | None = None,
 ) -> dict[str, Any]:
     if name:
         design.name = name
     if fabric:
         design.fabric = fabric_by_id(fabric).id
+    if stabilizer:
+        from .core.fabric import STABILIZERS
+        if stabilizer not in STABILIZERS:
+            raise ValueError(f"Unknown stabilizer: {stabilizer!r} (one of {', '.join(STABILIZERS)})")
+        design.stabilizer = stabilizer
+    if trim_policy:
+        if trim_policy not in design.settings.TRIM_POLICIES:
+            raise ValueError(f"Unknown trim policy: {trim_policy!r} (one of {', '.join(design.settings.TRIM_POLICIES)})")
+        design.settings.trim_policy = trim_policy
     if hoop:
         h = _find_hoop(hoop)
         if h is None:

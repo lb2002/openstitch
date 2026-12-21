@@ -25,6 +25,7 @@ def save_project(design: Design, path: str) -> None:
         "version": __version__,
         "name": design.name,
         "fabric": design.fabric,
+        "stabilizer": design.stabilizer,
         "hoop": {
             "name": design.hoop.name,
             "width": design.hoop.width,
@@ -57,7 +58,14 @@ def _load_settings(values: dict) -> Settings:
     st.min_trim = min(max(float(st.min_trim), 0.0), 50.0)
     st.jump_no_trim = min(max(float(st.jump_no_trim), 0.0), 12.0)
     st.needles = max(1, int(st.needles))
+    if st.trim_policy not in Settings.TRIM_POLICIES:
+        st.trim_policy = "minimal"
     return st
+
+
+def _stabilizer(v) -> str:
+    from ..core.fabric import STABILIZERS
+    return v if v in STABILIZERS else "auto"
 
 
 def load_project(path: str) -> Design:
@@ -68,7 +76,8 @@ def load_project(path: str) -> Design:
         objs = [object_from_dict(od) for od in data.get("objects", [])]
         return Design(objects=objs, hoop=_load_hoop(data.get("hoop", {})),
                       settings=_load_settings(data.get("settings", {})), name=str(data.get("name", "Projekt")),
-                      fabric=fabric_by_id(data.get("fabric")).id)
+                      fabric=fabric_by_id(data.get("fabric")).id,
+                      stabilizer=_stabilizer(data.get("stabilizer")))
     except OSError:
         raise
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, GEOSException) as exc:

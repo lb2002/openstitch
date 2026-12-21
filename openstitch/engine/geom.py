@@ -199,3 +199,157 @@ def main_axis_angle(geom) -> float:
     e2 = (c[2][0] - c[1][0], c[2][1] - c[1][1])
     e = e1 if math.hypot(*e1) >= math.hypot(*e2) else e2
     return math.degrees(math.atan2(e[1], e[0]))
+
+
+def _turn_deg(a: Pt, b: Pt, c: Pt) -> float:
+    ux, uy = b[0] - a[0], b[1] - a[1]
+    vx, vy = c[0] - b[0], c[1] - b[1]
+    nu, nv = math.hypot(ux, uy), math.hypot(vx, vy)
+    if nu < 1e-9 or nv < 1e-9:
+        return 0.0
+    cs = max(-1.0, min(1.0, (ux * vx + uy * vy) / (nu * nv)))
+    return math.degrees(math.acos(cs))
+
+
+def adaptive_run(coords: Iterable[Pt], max_len: float = 4.0, tol: float = 0.15,
+                 corner_deg: float = 35.0, min_len: float = 0.5, closed: bool = False) -> list[Pt]:
+    """Steppstich mit Toleranz (wie Ink/Stitch "running stitch tolerance" / Wilcom "Run length + Kurve").
+
+    Auf Geraden so lange Stiche wie erlaubt (`max_len`), in Kurven nur so kurz wie nötig: ein Stich
+    endet, sobald die Sehne mehr als `tol` von der Linie abweicht. Ecken (> `corner_deg`) sind immer
+    Einstiche. Ergebnis: wenige, ruhige Stiche statt vieler kurzer – kurze Stiche auf kleiner Schrift
+    stechen den Stoff kaputt und lassen die Linie zittrig wirken (Probestick TREEMONT "EST. 2021").
+
+    Jeder Abschnitt zwischen zwei Ecken wird danach gleichmässig aufgeteilt, damit am Ende kein
+    Kurzstich übrig bleibt."""
+    pts = [tuple(c) for c in coords]
+    if closed and pts and pts[0] != pts[-1]:
+        pts.append(pts[0])
+    # doppelte Punkte weg
+    clean_pts = [pts[0]] if pts else []
+    for p in pts[1:]:
+        if dist(clean_pts[-1], p) > 1e-6:
+            clean_pts.append(p)
+    pts = clean_pts
+    if len(pts) < 2:
+        return pts
+    # Ecken bestimmen (Abschnitte)
+    cuts = [0]
+    for i in range(1, len(pts) - 1):
+        if _turn_deg(pts[i - 1], pts[i], pts[i + 1]) > corner_deg:
+            cuts.append(i)
+    cuts.append(len(pts) - 1)
+    out = [pts[0]]
+    for a, b in zip(cuts, cuts[1:]):
+        part = pts[a:b + 1]
+        out.extend(_adaptive_part(part, max_len, tol, min_len)[1:])
+    # Mikrostiche an eng benachbarten Ecken zusammenfassen (Endpunkt bleibt)
+    res = [out[0]]
+    for p in out[1:-1]:
+        if dist(res[-1], p) >= min(min_len, max_len * 0.5) * 0.6:
+            res.append(p)
+    if dist(res[-1], out[-1]) > 1e-6:
+        if len(res) > 1 and dist(res[-1], out[-1]) < min_len * 0.6:
+            res[-1] = out[-1]
+        else:
+            res.append(out[-1])
+    return res
+
+
+def _adaptive_part(part: list[Pt], max_len: float, tol: float, min_len: float) -> list[Pt]:
+    """Ein Abschnitt ohne Ecken: Sehnen nach Toleranz, jede Sehne gleichmässig in Stiche ≤ max_len."""
+    arr = np.asarray(part, float)
+    seg = np.hypot(*np.diff(arr, axis=0).T)
+    cum = np.concatenate(([0.0], np.cumsum(seg)))
+    L = float(cum[-1])
+    if _max_dev(arr, 0, len(arr) - 1) <= tol:
+        chords = [(0.0, L)]
+        fine = None
+    else:
+        # fein abtasten, damit auch lange Kurvensegmente erfasst werden
+        step = max(0.05, min(0.25, tol))
+        n = max(2, int(math.ceil(L / step)) + 1)
+        s = np.linspace(0.0, L, n)
+        fine = np.column_stack((np.interp(s, cum, arr[:, 0]), np.interp(s, cum, arr[:, 1])))
+        keys = [0]
+        i = 0
+        while i < n - 1:
+            # binär + linear: längste Sehne ab i, deren Punkte innerhalb tol bleiben
+            j = i + 1
+            best = j
+            while j < n and _max_dev(fine, i, j) <= tol:
+                best = j
+                j += 1
+            keys.append(best)
+            i = best
+        chords = [(s[a], s[b]) for a, b in zip(keys, keys[1:])]
+    out = [part[0]]
+    for s0, s1 in chords:
+        if fine is None:
+            pa, pb = arr[0], arr[-1]
+        else:
+            pa = (np.interp(s0, cum, arr[:, 0]), np.interp(s0, cum, arr[:, 1]))
+            pb = (np.interp(s1, cum, arr[:, 0]), np.interp(s1, cum, arr[:, 1]))
+        c = math.hypot(pb[0] - pa[0], pb[1] - pa[1])
+        k = max(1, int(math.ceil(c / max_len - 1e-9)))
+        for m in range(1, k + 1):
+            t = s0 + (s1 - s0) * m / k
+            out.append((float(np.interp(t, cum, arr[:, 0])), float(np.interp(t, cum, arr[:, 1]))))
+    out[-1] = part[-1]
+    return out
+
+
+def _max_dev(arr, i: int, j: int) -> float:
+    """Grösster Abstand der Punkte i..j von der Sehne i→j."""
+    if j - i < 2:
+        return 0.0
+    a, b = arr[i], arr[j]
+    d = b - a
+    L = math.hypot(d[0], d[1])
+    mid = arr[i + 1:j]
+    if L < 1e-9:
+        return float(np.max(np.hypot(mid[:, 0] - a[0], mid[:, 1] - a[1])))
+    return float(np.max(np.abs((mid[:, 0] - a[0]) * d[1] - (mid[:, 1] - a[1]) * d[0]) / L))
+
+
+def sharp_tips(geom, max_deg: float = 60.0, min_edge: float = 0.4) -> list[Pt]:
+    """Spitze, konvexe Ecken einer Fläche (Innenwinkel < max_deg), z. B. die Zacken eines Ahornblatts."""
+    out: list[Pt] = []
+    for poly in polygons_of(geom):
+        simp = poly.simplify(0.08, preserve_topology=True)
+        ring = list(simp.exterior.coords)[:-1]
+        n = len(ring)
+        if n < 3:
+            continue
+        ccw = simp.exterior.is_ccw
+        for i in range(n):
+            a, b, c = ring[i - 1], ring[i], ring[(i + 1) % n]
+            if dist(a, b) < 1e-6 or dist(b, c) < 1e-6:
+                continue
+            # Innenwinkel aus den Kantenrichtungen; konvex, wenn die Drehung zur Umlaufrichtung passt
+            cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+            convex = cross > 0 if ccw else cross < 0
+            if not convex:
+                continue
+            inner = 180.0 - _turn_deg(a, b, c)
+            if inner < max_deg:
+                out.append(b)
+    return out
+
+
+def tip_safe_grow(geom, amount: float, angle_deg: float, max_deg: float = 60.0, radius: float | None = None):
+    """Zugkompensation wie `directional_grow`, aber nicht über spitze Zacken hinaus.
+
+    An einer Spitze treffen sich die Reihen auf wenigen Millimetern; mit Zuschlag laufen sie über die
+    Zacke hinaus und die Spitze wird stumpf und dick (Probestick Ahornblatt). Profi-Programme
+    nehmen den Zuschlag an spitzen Ecken zurück – hier im Umkreis `radius` der Spitze."""
+    grown = directional_grow(geom, amount, angle_deg)
+    if amount <= 0 or geom.is_empty:
+        return grown
+    tips = sharp_tips(geom, max_deg)
+    if not tips:
+        return grown
+    r = radius if radius is not None else max(1.0, 6.0 * amount)
+    zone = unary_union([Point(t).buffer(r) for t in tips])
+    out = grown.difference(zone).union(geom.intersection(zone).buffer(0.02)).buffer(0.01).buffer(-0.01)
+    return out if not out.is_empty else grown

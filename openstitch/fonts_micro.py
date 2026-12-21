@@ -425,7 +425,8 @@ def _dot_run(p: Pt, width: float, spacing: float, pull_comp: float, upright: boo
 
 
 def glyph_runs(strokes: list[list[Pt]], width: float, spacing: float = 0.4, pull_comp: float = 0.08,
-               run_len: float = 0.8, min_trim: float = 1.6, thin: set[int] | None = None) -> list[list[Pt]]:
+               run_len: float = 0.8, min_trim: float = 1.6, thin: set[int] | None = None,
+               run_tol: float | None = None) -> list[list[Pt]]:
     """Stickt die Striche eines Zeichens (Welt-Koordinaten, mm) in Datenreihenfolge.
 
     Zwischen zwei Strichen wird – falls die Striche über das Zeichen verbunden sind – ein
@@ -451,8 +452,13 @@ def glyph_runs(strokes: list[list[Pt]], width: float, spacing: float = 0.4, pull
                        for o in strokes)
             seq = _dot_run(p, width, spacing, pull_comp, upright=twin)
         elif width <= 0:
-            # Steppschrift: einfacher Laufstich entlang der Mittellinie
-            seq = _even(s, run_len)
+            # Steppschrift: einfacher Laufstich entlang der Mittellinie. Mit Toleranz: lange Stiche
+            # auf Geraden, kurze nur in engen Bögen (Probestick: viele Kurzstiche = zittrig, Löcher)
+            if run_tol is not None:
+                from .engine.geom import adaptive_run
+                seq = adaptive_run(s, run_len, run_tol)
+            else:
+                seq = _even(s, run_len)
         else:
             w, rl = (width * 0.75, min(run_len, 0.6)) if si in thin else (width, run_len)
             rs = column_runs(s, w, spacing, pull_comp, underlay="center", run_len=rl)
@@ -525,7 +531,7 @@ def _variants(strokes, thin: set[int]):
 
 def text_runs(glyph_strokes: list[list[list[Pt]]], width: float, spacing: float = 0.4,
               pull_comp: float = 0.08, run_len: float = 0.8, min_trim: float = 1.6,
-              glyph_thin: list[set[int]] | None = None) -> list[list[Pt]]:
+              glyph_thin: list[set[int]] | None = None, run_tol: float | None = None) -> list[list[Pt]]:
     """Stickt eine ganze Zeichenfolge (je Zeichen die Striche in Welt-Koordinaten).
 
     Je Zeichen wird die Reihenfolge (vorwärts/rückwärts, Trema-Punkte vertauscht) so
@@ -541,7 +547,7 @@ def text_runs(glyph_strokes: list[list[list[Pt]]], width: float, spacing: float 
         nxt = glyphs[gi + 1] if gi + 1 < len(glyphs) else None
         best = None
         for cand, cthin in _variants(strokes, thin):
-            rs = glyph_runs(cand, width, spacing, pull_comp, run_len, min_trim, thin=cthin)
+            rs = glyph_runs(cand, width, spacing, pull_comp, run_len, min_trim, thin=cthin, run_tol=run_tol)
             if not rs:
                 continue
             cost = 0.0 if cur is None else _gap_cost(dist(cur, rs[0][0]), min_trim)
