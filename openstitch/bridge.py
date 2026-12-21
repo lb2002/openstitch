@@ -91,6 +91,12 @@ class LiveGuiBridge(QObject):
             self._buffers[sock] = rest
             if not line.strip():
                 continue
+            if not line.lstrip().startswith(b"{"):
+                # Kein JSON (z. B. eine HTTP-Anfrage einer Webseite an localhost): Verbindung
+                # sofort schliessen, damit der Rest der Anfrage nicht als Befehl gelesen wird
+                self._buffers[sock] = b""
+                sock.abort()
+                return
             resp = self._handle_line(line.decode("utf-8", errors="replace"))
             payload = (json.dumps(resp, ensure_ascii=False) + "\n").encode("utf-8")
             sock.write(payload)

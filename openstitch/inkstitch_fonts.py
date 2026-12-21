@@ -219,8 +219,10 @@ def load_font(spec: str) -> InkFont:
     from .engine.pro_tools import _IDENT, _parse_transform
 
     folder_name = spec[len(PREFIX):] if is_inkstitch_font(spec) else spec
-    folder = _font_dirs().get(folder_name) or folder_name
-    if not os.path.isfile(os.path.join(folder, "font.json")):
+    # Nur Schriften aus den bekannten Ink/Stitch-Ordnern: die Angabe stammt aus Projektdateien
+    # und darf keinen beliebigen Pfad öffnen (kein „..“, keine Laufwerks-/Netzwerkpfade)
+    folder = _font_dirs().get(folder_name)
+    if folder is None:
         raise FileNotFoundError(f"Ink/Stitch-Schrift {folder_name!r} nicht gefunden")
     with open(os.path.join(folder, "font.json"), encoding="utf-8") as f:
         meta = json.load(f)

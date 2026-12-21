@@ -470,7 +470,7 @@ def _section_order(secs: list[list[_Seg]], polys, start: Pt | None, spacing: flo
                     queue.append(v)
         comps.append((r, tree))
 
-    def post(u, tree, pos):
+    def sorted_kids(u, tree, pos):
         # Der Abschnitt u wird zuletzt gestickt und soll beim Eltern-Abschnitt enden. Also beginnt er am
         # anderen Ende: Äste nahe beim Eltern-Abschnitt zuerst, die am fernen Ende zuletzt (dort steht die
         # Nadel dann, wenn u beginnt). Ohne Eltern (Start): der nächste Ast zuerst.
@@ -481,18 +481,24 @@ def _section_order(secs: list[list[_Seg]], polys, start: Pt | None, spacing: flo
         elif pos is not None or strategy != "parent":
             ref = Point(pos) if pos is not None else polys[u].centroid
             kids = sorted(kids, key=lambda v: polys[v].distance(ref))
-        for v in kids:
-            post(v, tree, pos)
-            pos = None
-        order.append((u, parent[u]))
-    import sys
-    lim = sys.getrecursionlimit()
-    sys.setrecursionlimit(max(lim, 4 * n + 100))
-    try:
-        for r, tree in comps:
-            post(r, tree, start)
-    finally:
-        sys.setrecursionlimit(lim)
+        return kids
+
+    def post(root, tree, pos):
+        # Post-Order ohne Rekursion (sehr viele Abschnitte sprengten sonst den Python-Stack).
+        # Wie rekursiv: nur das erste Kind erbt die Position, die übrigen beginnen ohne.
+        stack = [[root, iter(sorted_kids(root, tree, pos)), pos]]
+        while stack:
+            top = stack[-1]
+            v = next(top[1], None)
+            if v is None:
+                stack.pop()
+                order.append((top[0], parent[top[0]]))
+                continue
+            vpos, top[2] = top[2], None
+            stack.append([v, iter(sorted_kids(v, tree, vpos)), vpos])
+
+    for r, tree in comps:
+        post(r, tree, start)
     return order
 
 
