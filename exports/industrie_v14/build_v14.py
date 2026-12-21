@@ -59,3 +59,5 @@ if __name__ == "__main__":
     build(100.0, "none", "hoodie_ohne_vlies")
     build(134.0, "none", "hoodie_ohne_vlies")
     build(100.0, "tearaway", "mit_reissvlies")
+    build(100.0, "cutaway", "hoodie_schneidvlies_498")
+    build(134.0, "cutaway", "hoodie_schneidvlies_498")
