@@ -114,7 +114,11 @@ def check_format(plan: StitchPlan, ext: str, folder: str | None = None) -> Round
         r.problems.append(f"position error {r.max_error_mm:.2f} mm")
     if r.drift_mm > 0.25:
         r.problems.append(f"sequence drift {r.drift_mm:.2f} mm")
-    if abs(r.stitches - r.expected) > max(3, r.expected * 0.01):
+    # Sprünge ohne Schnitt (kurze Wege zwischen Buchstaben) schreiben manche Formate (PES)
+    # mit einem zusätzlichen Einstich – je Sprung ist ein Stich Abweichung erlaubt
+    free_jumps = sum(1 for b in plan.blocks for i, s in enumerate(b.stitches)
+                     if s.cmd == Cmd.JUMP and i > 0 and b.stitches[i - 1].cmd != Cmd.TRIM)
+    if abs(r.stitches - r.expected) > max(3, r.expected * 0.01) + free_jumps:
         r.problems.append(f"stitch count {r.stitches} != {r.expected}")
     if r.trims < r.expected_trims - 1:
         r.problems.append(f"trims lost: {r.trims} of {r.expected_trims}")

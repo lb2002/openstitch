@@ -72,7 +72,8 @@ def _small_text_findings(design: Design) -> list[dict]:
     """Umriss-Schriften laufen unter 4.5 mm zu; die Einstrich-Schrift ist genau dafür gemacht."""
     out = []
     for o in design.objects:
-        if o.visible and o.kind == "text" and o.height < SMALL_TEXT_MM and not o.is_micro:
+        if (o.visible and o.kind == "text" and o.height < SMALL_TEXT_MM and not o.is_micro
+                and not o.is_run):
             x0, y0, x1, y1 = o.bounds()
             out.append({"code": "small_text", "severity": "warning", "object": o.name or o.text,
                         "mm": float(o.height), "where": [((x0 + x1) / 2, (y0 + y1) / 2)]})
@@ -90,7 +91,7 @@ def simulate_stitchout(design: Design | None, plan: StitchPlan, fabric: Fabric |
     raw: list[dict] = []
     max_stitch = design.settings.max_stitch if design is not None else 12.1
     raw += check_stitch_lengths(t, max_stitch)
-    raw += check_runs(t)
+    raw += check_runs(t, design.settings.jump_no_trim if design is not None else 2.0)
     raw += check_needle_pileup(t)
     dens, peak = check_density(t, fabric.max_layers)
     raw += dens

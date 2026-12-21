@@ -9,7 +9,8 @@ from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
 from ..auto.palette import nearest_thread
-from ..core.design import Design, EmbObject, FillObject, RunObject, SatinObject
+from ..core.design import ColumnObject, Design, EmbObject, FillObject, RunObject, SatinObject, color_sorted
+from ..core.fabric import fabric_by_id
 from ..core.stitchplan import Thread
 from ..engine.geom import clean, main_axis_angle, polygons_of
 
@@ -493,9 +494,21 @@ _JOINS = {"miter": 2, "miter-clip": 2, "arcs": 1, "bevel": 3, "round": 1}
 _SVG_MAX_ELEMENTS = 50_000
 
 
-def import_svg(path: str, target_width_mm: float | None = 95.0) -> Design:
-    """Importiert eine SVG-Vektordatei direkt als editierbare Stick-Objekte (Satin/Tatami/Run).
-    target_width_mm=None: echte physische Grösse aus width/height/viewBox (falls angegeben, sonst 95 mm)."""
+def import_svg(
+    path: str,
+    target_width_mm: float | None = 95.0,
+    *,
+    stroke_as_column: bool = False,
+    optimize_colors: bool = False,
+    overlap_mm: float = 0.0,
+    fabric: str = "woven",
+) -> Design:
+    """Importiert eine SVG-Vektordatei direkt als editierbare Stick-Objekte (Satin/Column/Tatami/Run).
+    target_width_mm=None: echte physische Grösse aus width/height/viewBox (falls angegeben, sonst 95 mm).
+    stroke_as_column=True: breite Konturen (1.2–10 mm) direkt als echte Satinsäulen (ColumnObject) mit
+        exakter Mittellinie und Gehrung statt gerasterter Skelettierung.
+    optimize_colors=True: minimiert Farbwechsel ohne die Überdeckung zu verändern.
+    overlap_mm>0: fügt eine schmale Überlappungslippe unter angrenzenden späteren Flächen hinzu."""
     tree = ET.parse(path)
     root = tree.getroot()
     ids = {el.get("id"): el for el in root.iter() if isinstance(el.tag, str) and el.get("id")}
@@ -598,7 +611,7 @@ def import_svg(path: str, target_width_mm: float | None = 95.0) -> Design:
     def to_mm(geom):
         return affinity.scale(affinity.translate(geom, -cx, -cy), xfact=scale, yfact=scale, origin=(0, 0))
 
-    d = Design(name="SVG_Import")
+    d = Design(name="SVG_Import", fabric=fabric_by_id(fabric).id)
     for fill_rgb, fill_geom, stroke_rgb, lines, sw, cap, join in raw_items:
         if fill_rgb is not None:  # SVG malt erst die Füllung, dann die Kontur
             th = nearest_thread(fill_rgb)
@@ -617,8 +630,40 @@ def import_svg(path: str, target_width_mm: float | None = 95.0) -> Design:
                 geom = mm_lines[0] if len(mm_lines) == 1 else MultiLineString(mm_lines)
                 if geom.length > 0.8:
                     d.objects.append(RunObject(th, name="SVG-Kontur", geom=geom, repeats=1))
+            elif stroke_as_column and w_mm <= 10.0:  # echte Satinsäule entlang der exakten Mittellinie
+                geom = mm_lines[0] if len(mm_lines) == 1 else MultiLineString(mm_lines)
+                if geom.length > 0.5:
+                    d.objects.append(ColumnObject(th, name="SVG-Kontur (Säule)", geom=geom, width=round(w_mm, 2)))
             else:  # breite Kontur -> Satinband entlang der Linie
                 band = clean(unary_union([l.buffer(w_mm / 2.0, cap_style=cap, join_style=join) for l in mm_lines]), 0.05)
                 if not band.is_empty:
                     d.objects.append(SatinObject(th, name="SVG-Kontur (Satin)", geom=band))
+
+    if overlap_mm > 0 and len(d.objects) > 1:
+        later_union = None
+        for idx in range(len(d.objects) - 1, -1, -1):
+            obj = d.objects[idx]
+            fp = obj.footprint()
+            if later_union is not None and isinstance(obj, (FillObject, SatinObject)) and fp is not None:
+                lip = later_union.buffer(0.05).difference(later_union.buffer(-0.75))
+                grow = obj.geom.buffer(overlap_mm, join_style=1).intersection(lip)
+                if not grow.is_empty:
+                    obj.geom = clean(unary_union([obj.geom, grow]))
+            if fp is not None and not fp.is_empty:
+                later_union = fp if later_union is None else unary_union([later_union, fp])
+
+    if optimize_colors and len(d.objects) > 1:
+        d.objects = color_sorted(d.objects)
+    # Was der Import nicht übernehmen kann, melden statt stillschweigend weglassen
+    skipped = {"text": 0, "image": 0}
+    for el in root.iter():
+        if isinstance(el.tag, str) and _local(el.tag) in skipped:
+            skipped[_local(el.tag)] += 1
+    d.import_warnings = []
+    if skipped["text"]:
+        d.import_warnings.append(f"{skipped['text']} Text-Element(e) sind echte Schrift und wurden nicht übernommen "
+                                 "– im Grafikprogramm in Pfade umwandeln oder in OpenStitch als Text neu setzen.")
+    if skipped["image"]:
+        d.import_warnings.append(f"{skipped['image']} eingebettete(s) Pixelbild(er) wurden nicht übernommen "
+                                 "– dafür die Bild-Digitalisierung verwenden.")
     return d

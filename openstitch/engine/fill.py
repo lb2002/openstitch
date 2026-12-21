@@ -211,6 +211,74 @@ def _travel(poly: Polygon, prepared, rings, a: Pt, b: Pt, stitch_len: float) -> 
     return resample_path(path, stitch_len)[1:]
 
 
+def inner_path(poly: Polygon, a: Pt, b: Pt, stitch_len: float, inset: float = 0.2,
+               max_len: float = 30.0) -> list[Pt] | None:
+    """Kürzester Weg von a nach b durch das Innere der Form (Sichtbarkeitsgraph).
+
+    Rückfall für ``_travel``, wenn weder die Gerade noch der Weg entlang der Kontur passt –
+    z. B. zwischen zwei Satin-Ästen eines Serifen-Buchstabens (M, N, E). Ohne ihn wird dort
+    getrimmt, obwohl der Buchstabe in einem Stück gestickt werden kann. Der Weg hält
+    `inset` Abstand zur Kante, damit er unter dem Satin verschwindet. None, wenn a und b in
+    verschiedenen Teilen liegen oder der Weg länger als `max_len` ist."""
+    import heapq
+
+    from shapely.ops import nearest_points
+
+    if dist(a, b) < 0.01:
+        return []
+    area = poly.buffer(-inset, join_style=2)
+    if area.is_empty:
+        area = poly
+    pa, pb = Point(a), Point(b)
+    part_a = min(polygons_of(area), key=lambda p: p.distance(pa), default=None)
+    part_b = min(polygons_of(area), key=lambda p: p.distance(pb), default=None)
+    if part_a is None or part_a is not part_b:
+        return None
+    if part_a.distance(pa) > 1.2 or part_a.distance(pb) > 1.2:
+        return None
+    a2 = a if part_a.contains(pa) else tuple(nearest_points(part_a, pa)[0].coords[0])
+    b2 = b if part_a.contains(pb) else tuple(nearest_points(part_a, pb)[0].coords[0])
+    simp = part_a.simplify(0.12, preserve_topology=True)
+    nodes: list[Pt] = [a2, b2]
+    for ring in [simp.exterior, *simp.interiors]:
+        nodes.extend(tuple(c) for c in list(ring.coords)[:-1])
+    if len(nodes) > 400:
+        return None
+    ok_area = prep(part_a.buffer(0.02))
+    n = len(nodes)
+    INF = float("inf")
+    cost = [INF] * n
+    prev = [-1] * n
+    cost[0] = 0.0
+    pq = [(0.0, 0)]
+    seen = [False] * n
+    while pq:
+        c, i = heapq.heappop(pq)
+        if seen[i]:
+            continue
+        seen[i] = True
+        if i == 1 or c > max_len:
+            break
+        for j in range(n):
+            if seen[j] or j == i:
+                continue
+            d = dist(nodes[i], nodes[j])
+            if c + d >= cost[j]:
+                continue
+            if d > 1e-6 and not ok_area.contains(LineString([nodes[i], nodes[j]])):
+                continue
+            cost[j] = c + d
+            prev[j] = i
+            heapq.heappush(pq, (c + d, j))
+    if cost[1] > max_len:
+        return None
+    seq = [1]
+    while seq[-1] != 0:
+        seq.append(prev[seq[-1]])
+    path = [a] + [nodes[i] for i in reversed(seq)] + [b]
+    return resample_path(path, stitch_len)[1:]
+
+
 def join_covered_runs(runs: list[list[Pt]], geom, stitch_len: float = 2.5) -> list[list[Pt]]:
     """Verbindet aufeinanderfolgende Läufe mit Laufstichen innerhalb von `geom` statt Trim + Sprung.
 
@@ -241,7 +309,7 @@ def join_covered_runs(runs: list[list[Pt]], geom, stitch_len: float = 2.5) -> li
 
 def fill_runs(geom, angle: float = 45.0, spacing: float = 0.4, stitch_len: float = 3.5,
               pattern: str = "standard", start: Pt | None = None,
-              min_len: float = 0.6) -> list[list[Pt]]:
+              min_len: float = 1.0) -> list[list[Pt]]:
     """Erzeugt Füllstich-Läufe. Jeder Lauf ist zusammenhängend; zwischen Läufen wird gesprungen."""
     if pattern == "kontur":
         return contour_fill_runs(geom, spacing=spacing, stitch_len=min(stitch_len, 2.8), start=start)
@@ -297,3 +365,76 @@ def fill_runs(geom, angle: float = 45.0, spacing: float = 0.4, stitch_len: float
             runs.append([rotate_pt(p, angle) for p in pts_run])
             cur = runs[-1][-1]
     return runs
+
+
+def radial_sectors(poly, center: Pt, min_depth_frac: float = 0.12, merge_deg: float = 15.0,
+                   min_area: float = 0.8):
+    """Fläche in Lappen zerlegen, deren Stichrichtung vom Zentrum zur Spitze zeigt (Blattadern).
+
+    So digitalisiert man ein Ahornblatt von Hand: jeder Lappen bekommt seinen eigenen
+    Stichwinkel entlang der Ader. Die Reihen laufen dann in die Spitzen hinein und machen sie
+    spitz, statt sie quer abzuschneiden (fester Winkel → stumpfe Spitzen). Schnitte entstehen an
+    den tiefen Einbuchtungen (Konvexitätsdefekte), nur wo die Schnittlinie ganz im Innern liegt.
+
+    Rückgabe: Liste von (Teilfläche, Füllwinkel in Grad), im Uhrzeigersinn ums Zentrum."""
+    if poly is None or poly.is_empty or poly.geom_type != "Polygon":
+        return [(poly, 0.0)]
+    ext = list(poly.exterior.coords)[:-1]
+    n = len(ext)
+    hull = poly.convex_hull.exterior
+    dep = [hull.distance(Point(p)) for p in ext]
+    size = math.sqrt(poly.area)
+    win = max(3, n // 60)
+    body = poly.buffer(0.05)
+    cuts = []
+    for i in range(n):
+        if dep[i] < min_depth_frac * size:
+            continue
+        if dep[i] < max(dep[(i + k) % n] for k in range(-win, win + 1)):
+            continue
+        ln = LineString([center, ext[i]])
+        if ln.length > 1.0 and body.contains(ln):
+            cuts.append(ln)
+    parts = [poly]
+    if cuts and poly.exterior.distance(Point(center)) > 0.05:
+        # Zentrum liegt im Innern: auch zum nächsten Rand schneiden (Blattbasis), sonst hängen
+        # die Lappen links und rechts unter dem Zentrum zusammen
+        from shapely.ops import nearest_points
+        q = nearest_points(poly.exterior, Point(center))[0]
+        cuts.append(LineString([center, (q.x, q.y)]))
+    if cuts:
+        # Sternförmige Schnitte vom Zentrum zu den Einbuchtungen; polygonize, weil die Linien
+        # im Zentrum enden (split() braucht Linien, die ganz durchschneiden)
+        from shapely.ops import polygonize, unary_union
+        segs = []
+        for ln in cuts:
+            (x0, y0), (x1, y1) = ln.coords
+            L = ln.length
+            ux, uy = (x1 - x0) / L, (y1 - y0) / L
+            segs.append(LineString([(x0, y0), (x1 + ux * 0.05, y1 + uy * 0.05)]))
+        rings = [LineString(poly.exterior.coords)] + [LineString(r.coords) for r in poly.interiors]
+        faces = [f for f in polygonize(unary_union(rings + segs))
+                 if poly.buffer(0.01).contains(f.representative_point()) and f.area > 1e-3]
+        faces = [f for f in faces if not any(f.within(h) for h in [Polygon(r) for r in poly.interiors])]
+        if faces:
+            parts = faces
+    def vein(p):
+        far = max(p.exterior.coords, key=lambda q: dist(q, center))
+        return math.atan2(far[1] - center[1], far[0] - center[0])
+
+    sec = sorted(((vein(p), p) for p in parts if p.area > 1e-3), key=lambda t: t[0])
+    # Nachbar-Lappen mit fast gleicher Richtung oder Splitter zusammenlegen
+    merged: list[list] = []
+    for a, p in sec:
+        if merged:
+            pa, pp = merged[-1]
+            da = abs(math.degrees(math.atan2(math.sin(a - pa), math.cos(a - pa))))
+            if (da < merge_deg or p.area < min_area or pp.area < min_area) and pp.buffer(0.05).intersects(p):
+                u = pp.union(p).buffer(0.02).buffer(-0.02)
+                if u.geom_type == "Polygon":
+                    big = pp if pp.area >= p.area else p
+                    merged[-1] = [pa if big is pp else a, u]
+                    continue
+        merged.append([a, p])
+    # Füllwinkel: fill_runs misst den Winkel gegen den Uhrzeigersinn bei y nach unten → Vorzeichen
+    return [(p, -math.degrees(a)) for a, p in merged]

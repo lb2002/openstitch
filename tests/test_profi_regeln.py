@@ -1,0 +1,60 @@
+"""Regeln aus der Auswertung der Ink/Stitch-Profischriften (tools/profi_testset)."""
+import math
+
+from shapely.geometry import Polygon
+
+from openstitch.engine import satin as S
+
+
+def _diag_stroke():
+    # schräger Strich (≈ 55°), oben und unten waagrecht abgeschnitten wie bei X, V, Z
+    return Polygon([(0, 20), (4, 20), (14, 0), (10, 0)])
+
+
+def test_end_cut_dreht_stiche_an_gerader_endkante():
+    res = S.satin_runs(_diag_stroke(), 0.4, 0.0, 7.0, False, None, glyph_template="off")
+    pts = [p for r in res.runs for p in r]
+    # Stiche nahe der unteren Endkante (y > 18.5) sollen nahezu waagrecht liegen
+    near = [(a, b) for a, b in zip(pts, pts[1:]) if a[1] > 18.5 and b[1] > 18.5 and math.dist(a, b) > 1.5]
+    assert near
+    ang = [abs(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))) % 180 for a, b in near]
+    dev = sorted(min(x, 180 - x) for x in ang)
+    assert dev[len(dev) // 2] < 15
+
+
+def test_end_cut_aus_bei_runder_endung():
+    # runde Enden: keine Drehung (Profis bleiben dort senkrecht)
+    from shapely.geometry import LineString
+    g = LineString([(0, 0), (10, 14)]).buffer(1.6)
+    arr = [(0.0, 0.0)]
+    br = S.Branch(pts=[(0.0, 0.0), (5.0, 7.0), (10.0, 14.0)], hw=[1.6, 1.6, 1.6], leaf_start=True, leaf_end=True)
+    import numpy as np
+    arr = np.array([(t * 10, t * 14) for t in np.linspace(0, 1, 40)])
+    assert S._end_cut_devs(g, arr, br) is None
+
+
+def test_end_cut_abschaltbar(monkeypatch):
+    monkeypatch.setattr(S, "END_ALIGN", False)
+    import numpy as np
+    arr = np.array([(t * 10, t * 20) for t in np.linspace(0, 1, 40)])
+    br = S.Branch(pts=[(0.0, 0.0), (10.0, 20.0)], hw=[2.0, 2.0], leaf_start=True, leaf_end=True)
+    assert S._end_cut_devs(_diag_stroke(), arr, br) is None
+
+def test_melco_dichte_nach_breite():
+    """Schmale Säulen lockerer, breite dichter (Melco-Fabric-Styles); 'konstant' bleibt bei spacing."""
+    import statistics
+    from shapely.geometry import box
+    from openstitch.engine.satin import satin_runs, auto_underlay_style
+
+    def gap(w, group):
+        r = satin_runs(box(0, 0, 20, w), 0.4, 0.0, 7.0, underlay=False, density_group=group)
+        xs = sorted(p[0] for run in r.runs for p in run if p[1] < w / 2)
+        return statistics.median([b - a for a, b in zip(xs, xs[1:]) if b - a > 0.05])
+
+    assert abs(gap(1.0, "woven") - 0.47) < 0.02
+    assert abs(gap(5.0, "woven") - 0.36) < 0.02
+    assert gap(1.0, "heavy") < gap(1.0, "woven")
+    assert abs(gap(1.0, None) - 0.40) < 0.02
+    assert auto_underlay_style(1.5, "woven") == "mitte"
+    assert auto_underlay_style(1.5, "heavy") == "zickzack"
+    assert auto_underlay_style(3.0, "light") == "zickzack"

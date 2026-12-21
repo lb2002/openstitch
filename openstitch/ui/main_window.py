@@ -58,7 +58,7 @@ from ..text import TextObject
 from .canvas import StitchCanvas
 from .check_dialog import DesignCheckDialog
 from .export_dialog import ExportDialog
-from .dialogs import AutoDigitizeDialog, MelcoDiskDialog, PhotoStitchDialog, TextDialog
+from .dialogs import AutoDigitizeDialog, MelcoDiskDialog, OutlineDialog, PhotoStitchDialog, TextDialog
 from .onboarding import InAppTourOverlay, create_openstitch_logo_design, studio_icon
 from .plan_worker import PlanBuilder
 from .start_page import StartPage
@@ -101,6 +101,7 @@ class MainWindow(QMainWindow):
         self._show_tour_on_init = show_tour_on_init
         self._tour_overlay: InAppTourOverlay | None = None
         self._check_dlg: DesignCheckDialog | None = None
+        self._live_bridge = None
 
         self.canvas = StitchCanvas(self)
         self._planner = PlanBuilder(self)
@@ -413,6 +414,7 @@ class MainWindow(QMainWindow):
         # Digitalisieren / Assistenten
         add_act(m_create, "Bild automatisch digitalisieren (Auto-Digitizer) …", self.action_auto_digitize, "Ctrl+D", "Bild → Stiche", "magic")
         add_act(m_create, "PhotoStitch (Porträtfoto → Stickerei) …", self.action_photostitch, "Ctrl+P", None, "photo")
+        add_act(m_create, "Umriss-Motiv (Foto/Zeichnung → Steppstich-Linien) …", self.action_outline, None, None, "photo")
         add_act(m_create, "Schrift / Monogramm einfügen …", self.action_add_text, "Ctrl+T", "Schrift", "text")
         add_act(m_create, "Aus Fläche Applikation (Appliqué) erzeugen", self.action_make_applique, None, None, "applique")
         add_act(m_create, "3D-Puff-Schaumstoff-Modus für Satin umschalten", self.action_toggle_3d_puff, None, None, "puff")
@@ -1136,10 +1138,27 @@ class MainWindow(QMainWindow):
             return self.action_save_project()
         return ans == QMessageBox.Discard
 
+    def start_live_bridge(self, port: int = 47621) -> bool:
+        """Start localhost-only Live GUI Bridge so an AI agent (MCP/CLI) can inspect and edit live."""
+        from ..bridge import LiveGuiBridge
+        if self._live_bridge is not None and self._live_bridge.is_listening:
+            return True
+        self._live_bridge = LiveGuiBridge(self, port=port)
+        ok = self._live_bridge.start()
+        if ok and hasattr(self, "statusBar") and self.statusBar() is not None:
+            self.statusBar().showMessage(f"AI Live Bridge listening on 127.0.0.1:{self._live_bridge.port}", 5000)
+        return ok
+
+    def stop_live_bridge(self) -> None:
+        if self._live_bridge is not None:
+            self._live_bridge.stop()
+            self._live_bridge = None
+
     def closeEvent(self, event):
         if not self._confirm_discard():
             event.ignore()
             return
+        self.stop_live_bridge()
         self._autosave_timer.stop()
         self.start_page.stop()
         if self._check_dlg is not None:
@@ -1262,6 +1281,9 @@ class MainWindow(QMainWindow):
         if ext in IMAGE_EXT:
             self._open_auto_digitize_for_path(path)
             return
+        if ext in ("pdf", "ai"):
+            self._open_pdf_logo(path)
+            return
         if ext not in READ_EXT and ext not in ("ostitch", "svg"):
             QMessageBox.warning(self, tr("err_open_title"), tr("err_unknown_type").format(os.path.basename(path)))
             return
@@ -1273,6 +1295,7 @@ class MainWindow(QMainWindow):
                 d = load_project(path)
             elif ext == "svg":
                 d = import_svg(path, target_width_mm=95.0)
+                self._show_import_warnings(d)
                 d.hoop = self.canvas.design.hoop
             else:
                 d = import_file(path)
@@ -1466,6 +1489,7 @@ class MainWindow(QMainWindow):
             return
         try:
             d = import_svg(path, target_width_mm=95.0)
+            self._show_import_warnings(d)
             d.hoop = self.canvas.design.hoop
             self.set_design(d, reset_undo=True)
             self.canvas.zoom_to_fit()
@@ -1579,9 +1603,10 @@ class MainWindow(QMainWindow):
     def action_auto_digitize(self):
         path = self._ask_open_file(
             tr("fd_pick_image"),
-            f"{tr('filter_all_img_vec')} (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff *.svg);;"
+            f"{tr('filter_all_img_vec')} (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff *.svg *.pdf *.ai);;"
             f"{tr('filter_raster')} (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff);;"
             f"{tr('filter_svg')} (*.svg);;"
+            "PDF / Illustrator (*.pdf *.ai);;"
             f"{tr('filter_all_files')} (*.*)",
         )
         if not path:
@@ -1589,13 +1614,53 @@ class MainWindow(QMainWindow):
         if path.lower().endswith(".svg"):
             try:
                 d = import_svg(path, target_width_mm=95.0)
+                self._show_import_warnings(d)
                 d.hoop = self.canvas.design.hoop
                 self.set_design(d, reset_undo=True)
                 self.canvas.zoom_to_fit()
             except Exception as exc:
                 QMessageBox.critical(self, tr("err_svg_title"), str(exc))
             return
+        if path.lower().endswith((".pdf", ".ai")):
+            self._open_pdf_logo(path)
+            return
         self._open_auto_digitize_for_path(path)
+
+    def _show_import_warnings(self, d):
+        notes = getattr(d, "import_warnings", None)
+        if notes:
+            QMessageBox.information(self, tr("pdf_import_notes_title"), "\n\n".join(notes))
+
+    def _open_pdf_logo(self, path: str):
+        """PDF/AI-Logo: Vektoren direkt übernehmen; mit echter Schrift oder Pixelbildern die
+        Seite stattdessen als Bild digitalisieren (mit Hinweis, wie es besser ginge)."""
+        from ..io.pdf_vector import import_vector_logo, render_pdf_page
+        try:
+            d, res = import_vector_logo(path, target_width_mm=None, fabric=self.canvas.design.fabric,
+                                        stroke_as_column=True, optimize_colors=True, overlap_mm=0.25)
+        except Exception as exc:
+            QMessageBox.critical(self, tr("err_import_title"), str(exc))
+            return
+        if d is not None and res.complete:
+            if not self._confirm_discard():
+                return
+            d.hoop = self.canvas.design.hoop
+            d.fabric = self.canvas.design.fabric
+            self.set_design(d, reset_undo=True)
+            self.canvas.zoom_to_fit()
+            return
+        QMessageBox.information(self, tr("pdf_raster_title"),
+                                tr("pdf_raster_text") + ("\n\n" + "\n".join(res.notes) if res.notes else ""))
+        try:
+            import tempfile
+            from PIL import Image
+            img = render_pdf_page(path)
+            tmp = os.path.join(tempfile.gettempdir(), os.path.splitext(os.path.basename(path))[0] + "_seite1.png")
+            Image.fromarray(img).save(tmp)
+        except Exception as exc:
+            QMessageBox.critical(self, tr("err_import_title"), str(exc))
+            return
+        self._open_auto_digitize_for_path(tmp)
 
     def _open_auto_digitize_for_path(self, path: str):
         try:
@@ -1628,6 +1693,27 @@ class MainWindow(QMainWindow):
             return
         if dlg.exec() == PhotoStitchDialog.Accepted and dlg.result_design is not None:
             self._snapshot("PhotoStitch")
+            res_d = dlg.result_design
+            res_d.hoop = self.canvas.design.hoop
+            res_d.settings = self.canvas.design.settings
+            res_d.fabric = self.canvas.design.fabric
+            self.set_design(res_d)
+            self.canvas.zoom_to_fit()
+
+    def action_outline(self):
+        path = self._ask_open_file(
+            tr("fd_pick_photo"),
+            f"{tr('filter_photos')} (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff);;{tr('filter_all_files')} (*.*)",
+        )
+        if not path:
+            return
+        try:
+            dlg = OutlineDialog(path, self)
+        except Exception as exc:
+            QMessageBox.critical(self, tr("err_image_title"), str(exc))
+            return
+        if dlg.exec() == OutlineDialog.Accepted and dlg.result_design is not None:
+            self._snapshot("Umriss-Motiv")
             res_d = dlg.result_design
             res_d.hoop = self.canvas.design.hoop
             res_d.settings = self.canvas.design.settings

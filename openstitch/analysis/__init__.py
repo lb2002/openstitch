@@ -10,6 +10,10 @@ Die Physik ist ein Modell mit Erfahrungswerten: Es zeigt verlässlich Trends und
 ersetzt aber keinen echten Probestick.
 """
 from ..core.fabric import DEFAULT_FABRIC, FABRICS, Fabric, fabric_by_id
+from .optimize import OptimizationResult, auto_optimize_design
 from .report import Finding, Report, simulate_stitchout
 
-__all__ = ["DEFAULT_FABRIC", "FABRICS", "Fabric", "Finding", "Report", "fabric_by_id", "simulate_stitchout"]
+__all__ = [
+    "DEFAULT_FABRIC", "FABRICS", "Fabric", "Finding", "OptimizationResult",
+    "Report", "auto_optimize_design", "fabric_by_id", "simulate_stitchout",
+]

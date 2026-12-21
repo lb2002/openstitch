@@ -33,6 +33,8 @@ Issues = "https://github.com/lb2002/openstitch/issues"
 
 [project.scripts]
 openstitch = "openstitch.__main__:main"
+openstitch-cli = "openstitch.cli:main"
+openstitch-mcp = "openstitch.mcp_server:main"
 
 [tool.pytest.ini_options]
 # Hängt ein Test (z. B. ein ungeschlossener Dialog), zeigt das den Stack statt endlos zu warten

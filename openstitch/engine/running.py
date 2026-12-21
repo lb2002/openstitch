@@ -23,12 +23,53 @@ def bean_stitch(coords: list[Pt], stitch_len: float = 2.5, repeats: int = 1,
     return out
 
 
-def tie_stitches(p: Pt, toward: Pt | None, length: float = 0.6) -> list[Pt]:
-    """Vernähstiche (Lock) – kleine Hin-und-her-Stiche, damit sich der Faden nicht löst."""
+def tie_stitches(p: Pt, toward: Pt | None, length: float = 1.0, side: float = 0.0) -> list[Pt]:
+    """Vernähstiche (Lock) am Anfang/Ende eines Stichzugs.
+
+    Früher: 4× im selben Loch hin und her (0.6 mm). Das hält schlecht – der Faden geht immer
+    durch dasselbe Loch und kann wieder herausrutschen – und zersticht auf Maschenware das
+    Loch. Jetzt ein kleines Dreieck in drei verschiedene Löcher entlang der Stichrichtung
+    (wie „Triangle Lock“ in Profi-Software): Der Faden verschlingt sich mit dem Unterfaden an
+    drei Stellen, der folgende Stichzug deckt die Stiche zu.
+
+    Standard jetzt side=0: die drei Löcher liegen AUF der Linie (wie Ink/Stitch/Wilcom). Das seitliche
+    Dreieck war bei Steppschrift als kleine „Pfeilspitze“ an jedem Strichende sichtbar."""
     if toward is None:
         return [p, (p[0] + length, p[1]), p, (p[0] + length, p[1]), p]
     dx, dy = toward[0] - p[0], toward[1] - p[1]
     d = max((dx * dx + dy * dy) ** 0.5, 1e-9)
-    ux, uy = dx / d * length, dy / d * length
-    q = (p[0] + ux, p[1] + uy)
-    return [p, q, p, q, p]
+    # Feste Grösse (nur die Richtung zählt): alle drei Stiche ≥ 0.45 mm, sonst
+    # wären es Kurzstiche, die den Faden aufscheuern
+    L = length
+    ux, uy = dx / d, dy / d
+    nx, ny = -uy, ux
+    a = (p[0] + ux * L + nx * side, p[1] + uy * L + ny * side)
+    b = (p[0] + ux * L * 0.5 - nx * side, p[1] + uy * L * 0.5 - ny * side)
+    return [p, a, b, p]
+
+
+def bean_path(pts: list[Pt], repeats: int = 1) -> list[Pt]:
+    """Bohnenstich auf einem fertigen Stichzug: jeder Stich vor-zurück-vor.
+
+    Abschnitte, die der Zug ein zweites Mal abfährt (Rückweg aus einer Sackgasse), bleiben
+    einfach: sonst lägen dort 6 Fäden übereinander."""
+    if repeats <= 0 or len(pts) < 2:
+        return list(pts)
+    seen: set = set()
+
+    def key(a, b):
+        ka = (round(a[0], 2), round(a[1], 2))
+        kb = (round(b[0], 2), round(b[1], 2))
+        return (ka, kb) if ka <= kb else (kb, ka)
+
+    out = [pts[0]]
+    for a, b in zip(pts, pts[1:]):
+        out.append(b)
+        k = key(a, b)
+        if k in seen:
+            continue
+        seen.add(k)
+        for _ in range(repeats):
+            out.append(a)
+            out.append(b)
+    return out

@@ -36,6 +36,14 @@ from .fonts_micro import run_length as micro_run_length
 from .fonts_micro import stroke_width as micro_stroke_width
 
 
+SMALL_TEXT_RUN_MM = 4.5   # darunter stickt "auto" Umriss-Schriften als Steppschrift
+
+
+def run_stitch_length(cap_mm: float) -> float:
+    """Stichlänge der Steppschrift: kurz genug für die Bögen, lang genug für den Stoff."""
+    return min(1.5, max(0.8, 0.3 * cap_mm))
+
+
 def is_builtin_font(spec: str | None) -> bool:
     """Eingebaute Schrift (kein TTF-Pfad), z. B. ``builtin:micro``."""
     return bool(spec) and str(spec).startswith("builtin:")
@@ -255,9 +263,10 @@ class TextObject(EmbObject):
     height: float = 10.0           # Versalhöhe mm
     letter_spacing: float = 0.5
     arc_radius: float = 0.0
-    mode: str = "auto"             # auto | satin | fill
+    mode: str = "auto"             # auto | satin | fill | run
     density: float = 0.4
     pull_comp: float = 0.18
+    run_repeats: int = 1           # Steppschrift: 0 = einfach, 1 = Bohnenstich (3-fach)
     kind: str = "text"
 
     PARAMS = (("text", "Text", str, 0, 0, 0),
@@ -265,9 +274,10 @@ class TextObject(EmbObject):
               ("height", "Buchstabenhöhe (mm)", float, 2.0, 200.0, 0.5),
               ("letter_spacing", "Zeichenabstand (mm)", float, -5.0, 20.0, 0.1),
               ("arc_radius", "Bogenradius (mm, 0 = gerade)", float, -500.0, 500.0, 5.0),
-              ("mode", "Stichart", ["auto", "satin", "fill"], 0, 0, 0),
+              ("mode", "Stichart", ["auto", "satin", "fill", "run"], 0, 0, 0),
               ("density", "Dichte (mm)", float, 0.25, 1.0, 0.05),
-              ("pull_comp", "Zugkompensation (mm)", float, 0.0, 0.8, 0.05))
+              ("pull_comp", "Zugkompensation (mm)", float, 0.0, 0.8, 0.05),
+              ("run_repeats", "Steppstich-Stärke (0=einfach, 1=dreifach)", int, 0, 2, 1))
 
     def __post_init__(self):
         if not self.font:
@@ -277,10 +287,30 @@ class TextObject(EmbObject):
     def is_micro(self) -> bool:
         return is_builtin_font(self.font)
 
+    @property
+    def cap_mm(self) -> float:
+        """Wirksame Versalhöhe in mm (inkl. Skalierung)."""
+        return self.height * m_scale(self.transform)
+
+    @property
+    def is_run(self) -> bool:
+        """Steppschrift: einfacher Laufstich entlang der Mittellinien (Micro-Glyphen).
+
+        Explizit mit ``mode="run"``; automatisch für Umriss-Schriften unter
+        ``SMALL_TEXT_RUN_MM`` – Satin auf so kleiner Fläche sind zu viele Stiche am selben
+        Ort und zerstechen den Stoff."""
+        if self.mode == "run":
+            return True
+        return self.mode == "auto" and not self.is_micro and self.cap_mm < SMALL_TEXT_RUN_MM
+
+    @property
+    def _centerline(self) -> bool:
+        return self.is_micro or self.is_run
+
     def _glyphs(self):
-        key = (self.text, self.font, self.height, self.letter_spacing, self.arc_radius)
+        key = (self.text, self.font, self.height, self.letter_spacing, self.arc_radius, self._centerline)
         if getattr(self, "_gkey", None) != key:
-            if self.is_micro:
+            if self._centerline:
                 g = micro_glyph_geoms(self.text, self.height, self.letter_spacing)
             else:
                 g = glyph_shapes(self.text, self.font, self.height, self.letter_spacing) if self.font else []
@@ -289,7 +319,7 @@ class TextObject(EmbObject):
         return self._gcache
 
     def local_geom(self):
-        if self.is_micro:
+        if self._centerline:
             # Striche mit Säulenbreite gepuffert → Auswahlrahmen & Trefferprüfung
             hw = max(micro_stroke_width(self.height), 0.4) / 2
             gs = [g.buffer(hw) for _, g, _ in self._glyphs() if not g.is_empty]
@@ -312,24 +342,54 @@ class TextObject(EmbObject):
                                pull_comp=pc,
                                run_len=micro_run_length(cap), glyph_thin=thin)
 
-    def runs(self, start=None):
-        if self.is_micro:
-            return self._micro_runs(start)
-        out = []
-        cur = start
+    def _run_runs(self, start=None):
+        """Steppschrift: einfacher Laufstich, Striche eines Zeichens am Stück verbunden."""
+        cap = self.cap_mm
+        glyph_strokes, thin = [], []
         for ch, g, _ in self._glyphs():
             wg = affinity.affine_transform(g, self.transform)
-            for part in polygons_of(wg):
+            glyph_strokes.append([[tuple(c) for c in p.coords] for p in wg.geoms])
+            thin.append(micro_mark_strokes(ch))
+        runs = micro_text_runs(glyph_strokes, 0.0, run_len=run_stitch_length(cap), glyph_thin=thin)
+        if self.run_repeats > 0:
+            from .engine.running import bean_path
+            runs = [bean_path(r, int(self.run_repeats)) for r in runs]
+        return runs
+
+    def runs(self, start=None):
+        if self.is_run:
+            return self._run_runs(start)
+        if self.is_micro:
+            return self._micro_runs(start)
+        from shapely.ops import nearest_points
+        out = []
+        cur = start
+        parts, chars = [], []
+        for ch, g, _ in self._glyphs():
+            wg = affinity.affine_transform(g, self.transform)
+            ps = polygons_of(wg)
+            parts.extend(ps)
+            # Buchstabe aus einem Stück → Aufbau nach Profi-Vorlage möglich (i, j, Ä nicht)
+            chars.extend([ch if len(ps) == 1 else ""] * len(ps))
+        for i, part in enumerate(parts):
+                # Jeden Buchstaben dort enden lassen, wo der nächste anfängt: kurzer Weg, kein Schnitt
+                if i + 1 < len(parts):
+                    hp = nearest_points(parts[i + 1], part)[0]
+                    hint = (hp.x, hp.y) if part.distance(parts[i + 1]) <= 12.0 else None
+                else:
+                    hint = getattr(self, "_exit_hint", None)
                 stroke = 2 * part.area / max(part.length, 1e-6) * 2  # ≈ mittlere Strichbreite
                 use_satin = self.mode == "satin" or (self.mode == "auto" and stroke <= 7.0)
                 if use_satin:
-                    o = SatinObject(self.thread, geom=part, spacing=self.density, pull_comp=self.pull_comp)
+                    o = SatinObject(self.thread, geom=part, spacing=self.density, pull_comp=self.pull_comp,
+                                    glyph=chars[i])
                 else:
                     ang = 45.0
                     o = FillObject(self.thread, geom=part, angle=ang, spacing=self.density,
                                    pull_comp=self.pull_comp)
                 o._hoop_pc_boost = getattr(self, "_hoop_pc_boost", 1.0)
                 o._density_factor = getattr(self, "_density_factor", 1.0)
+                o._exit_hint = hint
                 rs = o.runs(cur)
                 if rs:
                     out.extend(rs)

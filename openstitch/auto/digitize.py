@@ -22,8 +22,9 @@ from shapely.ops import unary_union
 from skimage.morphology import skeletonize
 
 from ..core.design import Design, FillObject, RunObject, SatinObject
+from ..core.fabric import fabric_by_id
 from ..core.stitchplan import Thread
-from ..engine.geom import clean, main_axis_angle, polygons_of
+from ..engine.geom import clean, dist, main_axis_angle, polygons_of
 from .palette import nearest_thread
 
 
@@ -46,11 +47,22 @@ class AutoParams:
 
 
 FABRIC_PRESETS = {
-    "normal": (1.00, 0.20, True),
-    "strick": (0.95, 0.30, True),
-    "frottee": (0.90, 0.35, True),
-    "cap": (1.00, 0.30, True),
-    "leicht": (1.10, 0.15, True),
+    # Legacy German keys -> (density_mult, base_pull_comp_mm, underlay, canonical_fabric_id)
+    "normal": (1.00, 0.20, True, "woven"),
+    "strick": (0.95, 0.30, True, "jersey"),
+    "frottee": (0.90, 0.35, True, "towel"),
+    "cap": (1.00, 0.30, True, "twill_cap"),
+    "leicht": (1.10, 0.15, True, "silk"),
+    # Canonical core.fabric IDs
+    "woven": (1.00, 0.20, True, "woven"),
+    "denim": (1.00, 0.16, True, "denim"),
+    "twill_cap": (1.00, 0.26, True, "twill_cap"),
+    "pique": (1.05, 0.26, True, "pique"),
+    "jersey": (1.10, 0.30, True, "jersey"),
+    "fleece": (1.05, 0.32, True, "fleece"),
+    "towel": (0.95, 0.34, True, "towel"),
+    "leather": (1.25, 0.12, False, "leather"),
+    "silk": (1.15, 0.15, True, "silk"),
 }
 
 
@@ -103,18 +115,34 @@ def _prepare(rgba: np.ndarray, p: AutoParams):
 
 
 def _kmeans_lab(rgb: np.ndarray, mask: np.ndarray, k: int):
-    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).reshape(-1, 3).astype(np.float32)
-    sel = lab[mask.reshape(-1)]
+    """K-Means im CIELAB-Raum mit Anti-Aliasing-Filter.
+
+    Bei Logos enthalten Kantenpixel weiche Mischfarben (Anti-Aliasing). Wir ermitteln
+    die Farbzentren bevorzugt aus flachen Innenpixeln (niedriger Gradient), damit keine
+    Geisterfarben auf Kanten entstehen, und ordnen anschliessend alle Pixel zu."""
+    lab_img = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+    lab = lab_img.reshape(-1, 3)
+    flat_mask = mask.reshape(-1)
+    sel = lab[flat_mask]
     if len(sel) == 0:
         return np.zeros(mask.shape, np.int32), np.zeros((0, 3))
-    sample = sel
-    if len(sel) > 16_000:
-        idx = np.random.default_rng(1).choice(len(sel), 16_000, replace=False)
-        sample = sel[idx]
+
+    # Gradienten-Magnitude auf Helligkeit + Farbe: flache Innenpixel bevorzugen
+    gx = cv2.Sobel(lab_img[:, :, 0], cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(lab_img[:, :, 0], cv2.CV_32F, 0, 1, ksize=3)
+    grad = np.hypot(gx, gy).reshape(-1)
+    grad_sel = grad[flat_mask]
+    interior = sel[grad_sel <= np.percentile(grad_sel, 65.0)]
+    pool = interior if len(interior) >= max(200, k * 25) else sel
+
+    sample = pool
+    if len(pool) > 16_000:
+        idx = np.random.default_rng(1).choice(len(pool), 16_000, replace=False)
+        sample = pool[idx]
     k = max(1, min(k, len(np.unique(sample.astype(np.int32), axis=0))))
-    crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 1.0)
+    crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 25, 0.5)
     cv2.setRNGSeed(7)
-    _, _, centers = cv2.kmeans(sample, k, None, crit, 2, cv2.KMEANS_PP_CENTERS)
+    _, _, centers = cv2.kmeans(sample, k, None, crit, 3, cv2.KMEANS_PP_CENTERS)
     d = ((lab[:, None, :] - centers[None, :, :]) ** 2).sum(-1)
     labels = d.argmin(1).astype(np.int32).reshape(mask.shape)
     labels[~mask] = -1
@@ -181,6 +209,44 @@ def _detect_background_mask(labels: np.ndarray) -> np.ndarray:
     return np.isin(cc, list(border_ccs))
 
 
+def _chaikin_ring(pts: list[tuple[float, float]], iterations: int = 1,
+                  corner_deg: float = 55.0) -> list[tuple[float, float]]:
+    """Ecken-erhaltendes Chaikin-Glätten für geschlossene Konturen: entfernt Treppenstufen
+    aus Pixel-Konturen, behält aber scharfe Logo-Ecken (> corner_deg) exakt bei."""
+    if len(pts) < 4 or iterations <= 0:
+        return pts
+    ring = list(pts[:-1]) if dist(pts[0], pts[-1]) < 1e-6 else list(pts)
+    if len(ring) < 4:
+        return pts
+    cos_thr = math.cos(math.radians(corner_deg))
+    for _ in range(iterations):
+        n = len(ring)
+        nxt: list[tuple[float, float]] = []
+        for i in range(n):
+            p0 = ring[(i - 1) % n]
+            p1 = ring[i]
+            p2 = ring[(i + 1) % n]
+            ux, uy = p1[0] - p0[0], p1[1] - p0[1]
+            vx, vy = p2[0] - p1[0], p2[1] - p1[1]
+            lu, lv = math.hypot(ux, uy), math.hypot(vx, vy)
+            is_corner = False
+            if lu > 1e-9 and lv > 1e-9:
+                # Richtungsänderung > corner_deg -> Ecke behalten
+                dot = (ux * vx + uy * vy) / (lu * lv)
+                is_corner = dot < cos_thr
+            if is_corner:
+                nxt.append(p1)
+            else:
+                q = (0.75 * p1[0] + 0.25 * p2[0], 0.75 * p1[1] + 0.25 * p2[1])
+                r = (0.25 * p1[0] + 0.75 * p2[0], 0.25 * p1[1] + 0.75 * p2[1])
+                nxt.append(q)
+                nxt.append(r)
+        ring = nxt
+        if len(ring) > 1500:
+            break
+    return ring + [ring[0]]
+
+
 def _mask_to_polys(mask: np.ndarray, px_mm: float, ox: float, oy: float, smooth: float):
     # Morphologisches Schliessen glättet ausgefranste Pixelkanten vor der Kontursuche
     ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
@@ -190,10 +256,20 @@ def _mask_to_polys(mask: np.ndarray, px_mm: float, ox: float, oy: float, smooth:
         return []
     hier = hier[0]
     polys = []
+    chaikin_iters = 2 if smooth >= 3 else (1 if smooth >= 1 else 0)
 
     def conv(c):
         c = c.reshape(-1, 2).astype(float)
-        return [(ox + (x + 0.5) * px_mm, oy + (y + 0.5) * px_mm) for x, y in c]
+        pts = [(ox + (x + 0.5) * px_mm, oy + (y + 0.5) * px_mm) for x, y in c]
+        if chaikin_iters and len(pts) >= 4:
+            # Zuerst grob vereinfachen, dann Ecken-erhaltend glätten -> echte runde Kurven
+            try:
+                simp = Polygon(pts).simplify(px_mm * 0.65, preserve_topology=True)
+                if isinstance(simp, Polygon) and len(simp.exterior.coords) >= 4:
+                    pts = _chaikin_ring(list(simp.exterior.coords), iterations=chaikin_iters)
+            except Exception:
+                pass
+        return pts
 
     for i, c in enumerate(cnts):
         if hier[i][3] != -1 or len(c) < 3:
@@ -208,7 +284,7 @@ def _mask_to_polys(mask: np.ndarray, px_mm: float, ox: float, oy: float, smooth:
             p = Polygon(conv(c), [h for h in holes if len(h) >= 3]).buffer(0)
         except Exception:
             continue
-        p = p.simplify(px_mm * 0.75, preserve_topology=True)
+        p = p.simplify(px_mm * (0.45 if chaikin_iters else 0.75), preserve_topology=True)
         polys.extend(polygons_of(p))
     return polys
 
@@ -287,13 +363,13 @@ def auto_digitize(rgba: np.ndarray, p: AutoParams, progress=None) -> AutoResult:
         quant[labels == v] = c
 
     ox, oy = -p.width_mm / 2, -(h * px_mm) / 2
-    fab_density, fab_pc, _ = FABRIC_PRESETS.get(p.fabric, FABRIC_PRESETS["normal"])
+    fab_density, fab_pc, fab_ul, fab_id = FABRIC_PRESETS.get(p.fabric, FABRIC_PRESETS["normal"])
     density = p.density * fab_density
 
     areas = {v: int((labels == v).sum()) for v in uniq}
     order = sorted(uniq, key=lambda v: -areas[v])
 
-    design = Design(name="Auto-Digitalisiert")
+    design = Design(name="Auto-Digitalisiert", fabric=fabric_by_id(fab_id).id)
     palette = [threads[v] for v in order]
     regions = []
 
@@ -348,22 +424,40 @@ def auto_digitize(rgba: np.ndarray, p: AutoParams, progress=None) -> AutoResult:
             for ln in _centerline(poly):
                 if ln.length > 0.8:
                     objs_by_color[v].append(RunObject(th, name="Linie", geom=ln, repeats=1, stitch_len=2.2))
-        elif maxw <= p.satin_max_mm and poly.area < 450.0:
+        elif maxw <= p.satin_max_mm * 1.15 and typical <= p.satin_max_mm and poly.area < 650.0:
             objs_by_color[v].append(SatinObject(
-                th, name="Satin", geom=geom, spacing=max(0.36, density * 0.95), pull_comp=fab_pc * 0.75
+                th, name="Satin", geom=geom, spacing=max(0.36, density * 0.95),
+                pull_comp=fab_pc * 0.75, underlay=fab_ul,
             ))
         else:
             ang = (main_axis_angle(poly) + 90 + 15) % 180 - 90 if p.fill_style == "auto" else 45.0
             objs_by_color[v].append(FillObject(
-                th, name="Füllung", geom=geom, angle=round(ang, 1), spacing=density, pull_comp=fab_pc
+                th, name="Füllung", geom=geom, angle=round(ang, 1), spacing=density,
+                pull_comp=fab_pc, underlay=fab_ul,
             ))
+
+    def _nn_order(objs: list) -> list:
+        """Nächster-Nachbar-Reihenfolge innerhalb derselben Stichart (minimiert Sprünge/Trims)."""
+        if len(objs) <= 2:
+            return objs
+        rem = list(objs)
+        rem.sort(key=lambda o: (o.bounds()[1], o.bounds()[0]))
+        ordered = [rem.pop(0)]
+        while rem:
+            b0 = ordered[-1].bounds()
+            c0 = ((b0[0] + b0[2]) * 0.5, (b0[1] + b0[3]) * 0.5)
+            idx_min = min(range(len(rem)), key=lambda i: dist(
+                c0, ((rem[i].bounds()[0] + rem[i].bounds()[2]) * 0.5,
+                     (rem[i].bounds()[1] + rem[i].bounds()[3]) * 0.5)))
+            ordered.append(rem.pop(idx_min))
+        return ordered
 
     for v in order:
         lst = objs_by_color[v]
-        lst.sort(key=lambda o: (round(o.bounds()[1] / 15), o.bounds()[0]))
-        rank = {"fill": 0, "satin": 1, "run": 2}
-        lst.sort(key=lambda o: rank.get(o.kind, 3))
-        design.objects.extend(lst)
+        fills = _nn_order([o for o in lst if o.kind == "fill"])
+        satins = _nn_order([o for o in lst if o.kind == "satin"])
+        runs = _nn_order([o for o in lst if o.kind not in ("fill", "satin")])
+        design.objects.extend(fills + satins + runs)
 
     if p.outline and regions:
         mot = unary_union([r[1] for r in regions]).buffer(0.2)

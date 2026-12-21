@@ -20,7 +20,7 @@ MAX = 127
 
 
 def _deltas(dx: int, dy: int, maxd: int = MAX, min_n: int = 1):
-    n = max(min_n, math.ceil(max(abs(dx), abs(dy)) / maxd))
+    n = max(min_n, 1, math.ceil(max(abs(dx), abs(dy)) / maxd))
     xs = [round(dx * k / n) for k in range(n + 1)]
     ys = [round(dy * k / n) for k in range(n + 1)]
     return [(xs[k + 1] - xs[k], ys[k + 1] - ys[k]) for k in range(n)]
@@ -38,6 +38,8 @@ def write_exp(plan: StitchPlan, f, trim_mode: str = "code", min_jumps_for_trim: 
     def emit_move(tx, ty, jump: bool, force_jumps: int = 0):
         nonlocal xx, yy
         dx, dy = tx - xx, ty - yy
+        if dx == 0 and dy == 0 and not force_jumps:
+            return  # Sprung auf der Stelle: nichts schreiben
         parts = _deltas(dx, dy, MAX, force_jumps if jump else 1)
         for ddx, ddy in parts:
             if jump:

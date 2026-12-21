@@ -450,6 +450,9 @@ def glyph_runs(strokes: list[list[Pt]], width: float, spacing: float = 0.4, pull
             twin = any(len(o) == 1 and o is not s and abs(o[0][1] - p[1]) < 0.3 and abs(o[0][0] - p[0]) < 1.6
                        for o in strokes)
             seq = _dot_run(p, width, spacing, pull_comp, upright=twin)
+        elif width <= 0:
+            # Steppschrift: einfacher Laufstich entlang der Mittellinie
+            seq = _even(s, run_len)
         else:
             w, rl = (width * 0.75, min(run_len, 0.6)) if si in thin else (width, run_len)
             rs = column_runs(s, w, spacing, pull_comp, underlay="center", run_len=rl)
@@ -473,6 +476,10 @@ def glyph_runs(strokes: list[list[Pt]], width: float, spacing: float = 0.4, pull
                     if path is not None:
                         plen = sum(dist(p, q) for p, q in zip(path, path[1:]))
                         ok = cost <= 1.8 * gap + 0.4 or (gap <= min_trim + 0.2 and plen <= 4 * gap + 1.0)
+                        if width <= 0:
+                            # Steppstich: Zurücklaufen auf dem eigenen Strich ist unsichtbar → immer
+                            # verbinden statt trimmen (Buchstabe am Stück)
+                            ok = plen <= max(12.0, 4 * gap)
                         if ok:
                             tr = _even([cur] + path, travel_len)[1:]
                             run.extend(tr)

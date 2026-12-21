@@ -11,13 +11,24 @@ from shapely import affinity, wkt
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import unary_union
 
-from ..engine.fill import fill_runs, join_covered_runs
+from ..engine.fill import fill_runs, join_covered_runs, radial_sectors
 from ..engine.geom import Pt, clean, dist, lines_of, main_axis_angle, polygons_of, directional_grow
 from ..engine.running import bean_stitch, running_stitch, tie_stitches
 from ..engine.satin import UNDERLAY_STYLES, satin_runs
 from .fabric import fabric_by_id, pull_scale
 from .stitchplan import Cmd, ColorBlock, Stitch, StitchPlan, Thread
 
+KNIT_FABRICS = ("jersey", "pique", "fleece", "towel")  # Maschenware: dehnt sich unter dem Stich
+HEAVY_KNITS = ("fleece", "towel")
+
+
+def fabric_group(fab_id: str) -> str:
+    """Stoffgruppe wie Melco-Fabric-Styles: woven (gewebt), light (Jersey/Piqué), heavy (Fleece/Frottee)."""
+    if fab_id in HEAVY_KNITS:
+        return "heavy"
+    if fab_id in KNIT_FABRICS:
+        return "light"
+    return "woven"
 IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
 KNOCKOUT_OVERLAP = 1.0      # mm: so weit läuft die Füllung unter dem Objekt darüber weiter
@@ -138,7 +149,10 @@ class FillObject(EmbObject):
     underlay: bool = True
     pull_comp: float = 0.20
     knockout: bool = True
+    direction: str = "fest"      # fest = ein Winkel; radial = je Lappen zur Spitze (Blatt, Blüte)
+    radial_center: Any = None    # (x, y) in Objekt-Koordinaten, z. B. Stielansatz; None = automatisch
     kind: str = "fill"
+    EXTRA_FIELDS = ("radial_center",)
 
     PARAMS = (("angle", "Stichwinkel (°)", float, -180, 180, 5),
               ("spacing", "Reihenabstand (mm)", float, 0.25, 1.5, 0.05),
@@ -146,7 +160,29 @@ class FillObject(EmbObject):
               ("pattern", "Muster", ["standard", "diagonal", "ziegel", "wellen", "kontur"], 0, 0, 0),
               ("underlay", "Unterlage", bool, 0, 0, 0),
               ("pull_comp", "Zugkompensation (mm)", float, 0.0, 1.0, 0.05),
-              ("knockout", "Verdecktes nicht sticken", bool, 0, 0, 0))
+              ("knockout", "Verdecktes nicht sticken", bool, 0, 0, 0),
+              ("direction", "Stichrichtung", ["fest", "radial"], 0, 0, 0))
+
+    def to_dict(self) -> dict:
+        d = super().to_dict()
+        if self.radial_center is not None:
+            d["radial_center"] = [float(self.radial_center[0]), float(self.radial_center[1])]
+        return d
+
+    def _radial_sectors(self, g):
+        """Teilflächen mit eigenem Stichwinkel (Adern vom Zentrum zur Spitze), in Weltkoordinaten."""
+        from shapely.ops import polylabel
+        out = []
+        for poly in polygons_of(g):
+            if self.radial_center is not None:
+                a, b, d, e, xo, yo = self.transform
+                cx, cy = self.radial_center
+                c = (a * cx + b * cy + xo, d * cx + e * cy + yo)
+            else:
+                pl = polylabel(poly, 0.05)
+                c = (pl.x, pl.y)
+            out.extend(radial_sectors(poly, c))
+        return out
 
     def local_geom(self):
         return self.geom
@@ -168,13 +204,31 @@ class FillObject(EmbObject):
         out: list[list[Pt]] = []
         cur = start
         if self.underlay:
-            # Rahmen-abhängige Unterlage: Grosse Rahmen ("large"/"jacket") und Kappen ("cap")
-            # federn stärker ("Trampolin-Effekt") -> dichtere Gitter-Unterlage schon ab kleinen Flächen!
+            # Stoff- & Rahmen-abhängige Unterlage (wie Wilcom Auto Fabric):
+            # - Leder: keine dichte Gitter-Unterlage (Perforationsgefahr), nur dezenter Randlauf
+            # - Frottee/Fleece (Flor): engeres Knockdown-Gitter gegen Einsinken
+            # - Jersey/Piqué (dehnbar): engeres Stabilisierungs-Gitter + grösserer Randabstand
+            # - Grosse Rahmen / Kappen: dichteres Gitter gegen Trampolin-Effekt
             hoop_mode = getattr(self, "_hoop_mode", "medium")
-            min_ul_area = 2.0 if hoop_mode in ("large", "jacket", "cap") else 4.0
-            lat_mult = 5.0 if hoop_mode in ("large", "jacket", "cap") else 7.0
+            fab_id = getattr(self, "_fabric_id", "woven")
+            min_ul_area = 2.0 if hoop_mode in ("large", "jacket", "cap") or fab_id in ("fleece", "towel") else 4.0
+            if fab_id == "leather":
+                inset_mm = 0.65
+                lat_mult = None  # kein perforierendes Gitter in Leder
+            elif fab_id == "silk":
+                inset_mm = 0.55
+                lat_mult = 9.0
+            elif fab_id in ("fleece", "towel"):
+                inset_mm = 0.45
+                lat_mult = 4.5
+            elif fab_id in ("jersey", "pique"):
+                inset_mm = 0.50
+                lat_mult = 5.5
+            else:
+                inset_mm = 0.45
+                lat_mult = 5.0 if hoop_mode in ("large", "jacket", "cap") else 7.0
             for poly in polygons_of(g):
-                ins = poly.buffer(-0.45, join_style=2)
+                ins = poly.buffer(-inset_mm, join_style=2)
                 for ip in polygons_of(ins):
                     if ip.area < min_ul_area:
                         continue
@@ -183,21 +237,48 @@ class FillObject(EmbObject):
                         k = min(range(len(ring) - 1), key=lambda i: dist(ring[i], cur))
                         ring = ring[k:-1] + ring[:k + 1]
                     edge = running_stitch(ring, 3.2)
-                    lat = fill_runs(ip.buffer(-0.25), ang + 90, spacing=max(2.2, spacing * lat_mult),
-                                    stitch_len=4.2, pattern="ziegel", start=edge[-1] if edge else cur)
                     out.append(edge)
-                    out.extend(lat)
-                    # Bei sehr grossen Rahmen (>200 mm) zweite gekreuzte Stabilisierungsschicht bei grossen Flächen
-                    if hoop_mode in ("large", "jacket") and ip.area > 350.0:
-                        lat2 = fill_runs(ip.buffer(-0.35), ang + 45, spacing=4.5,
-                                         stitch_len=4.8, pattern="ziegel", start=out[-1][-1] if out and out[-1] else cur)
-                        out.extend(lat2)
+                    if lat_mult is not None:
+                        lat = fill_runs(ip.buffer(-0.25), ang + 90, spacing=max(2.0, spacing * lat_mult),
+                                        stitch_len=4.2, pattern="ziegel", start=edge[-1] if edge else cur)
+                        out.extend(lat)
+                        # Bei grossen Rahmen (>200 mm) oder hohem Flor (Fleece/Frottee) gekreuzte zweite Schicht
+                        cross_thr = 120.0 if fab_id in ("fleece", "towel") else 350.0
+                        if (hoop_mode in ("large", "jacket") or fab_id in ("fleece", "towel")) and ip.area > cross_thr:
+                            lat2 = fill_runs(ip.buffer(-0.35), ang + 45, spacing=4.2 if fab_id in ("fleece", "towel") else 4.5,
+                                             stitch_len=4.8, pattern="ziegel", start=out[-1][-1] if out and out[-1] else cur)
+                            out.extend(lat2)
                     if out and out[-1]:
                         cur = out[-1][-1]
         # Rahmen-abhängiger Zuschlag auf die Zugkompensation ("Trampolin-Effekt" in grossen Rahmen / Kappen)
         hoop_pc_boost = getattr(self, "_hoop_pc_boost", 1.0)
         top_geom = directional_grow(g, self.pull_comp * hoop_pc_boost, ang)
-        top = fill_runs(top_geom, ang, spacing, self.stitch_len, self.pattern, start=cur)
+        # Soll die Füllung beim nächsten Objekt aufhören (z. B. beim Stiel), dann am gegenüber-
+        # liegenden Ende beginnen: Die Reihen laufen so auf das nächste Objekt zu, der Schnitt entfällt.
+        hint = getattr(self, "_exit_hint", None)
+        top_start = cur
+        if hint is not None:
+            ext = list(g.convex_hull.exterior.coords) if g.convex_hull.geom_type == "Polygon" else []
+            if ext:
+                top_start = max(ext, key=lambda q: dist(q, hint))
+        if self.direction == "radial" and self.pattern != "kontur":
+            # Jeder Lappen mit eigenem Winkel; reihum, damit die Wege kurz bleiben (kein Schnitt)
+            secs = self._radial_sectors(g)
+            top, cur_t = [], top_start
+            todo = list(secs)
+            while todo:
+                k = 0 if cur_t is None else min(range(len(todo)), key=lambda i: todo[i][0].distance(Point(cur_t)))
+                sp, sa = todo.pop(k)
+                # Lappen leicht überlappen lassen, sonst bleibt an der Ader eine Stoff-Linie
+                sg = directional_grow(sp.buffer(0.12).intersection(g.buffer(0.0)), self.pull_comp * hoop_pc_boost, sa)
+                rs = fill_runs(sg, sa, spacing, self.stitch_len, self.pattern, start=cur_t)
+                rs = [r for r in rs if len(r) >= 2]
+                if rs:
+                    top.extend(rs)
+                    cur_t = rs[-1][-1]
+            top = join_covered_runs(top, g.buffer(0.15)) if len(top) > 1 else top
+        else:
+            top = fill_runs(top_geom, ang, spacing, self.stitch_len, self.pattern, start=top_start)
         # Unterlage und Weg zum Deckstich-Einstieg liegen unter dem Deckstich → verbinden statt trimmen
         under = [r for r in out if len(r) >= 2]
         if under and top:
@@ -205,6 +286,11 @@ class FillObject(EmbObject):
         else:
             out = under + top
         return [r for r in out if len(r) >= 2]
+
+
+def _glyph_from_name(name: str) -> str:
+    from ..engine.glyph_template import glyph_from_name
+    return glyph_from_name(name)
 
 
 @dataclass
@@ -216,29 +302,73 @@ class SatinObject(EmbObject):
     underlay: bool = True
     puff_3d: bool = False
     underlay_style: str = "auto"
+    as_run: bool = False      # Steppstich entlang der Mittellinie statt Satin (kleine Schrift)
+    pull_pct: float = 0.0     # zusätzlicher Zugausgleich in % der Säulenbreite je Seite (Kalibrierung!)
+    run_repeats: int = 1      # Steppstich: 0 = einfach, 1 = Bohnenstich (3-fach, kräftigere Linie)
+    glyph: str = ""           # Buchstabe (für den Aufbau nach Profi-Stickschrift-Vorlage)
+    glyph_template: str = "auto"  # auto = passende Vorlage suchen, off = immer Skelett-Methode
+    density_mode: str = "nach_breite"  # nach_breite = Reihenabstand nach Säulenbreite + Stoff (Melco), konstant = immer `spacing`
     kind: str = "satin"
+    EXTRA_FIELDS = ("glyph",)
 
     PARAMS = (("spacing", "Dichte (mm)", float, 0.2, 1.2, 0.05),
               ("pull_comp", "Zugkompensation (mm)", float, 0.0, 0.8, 0.05),
+              ("pull_pct", "Zugausgleich (% Breite je Seite)", float, 0.0, 30.0, 1.0),
               ("max_stitch", "Max. Stich / Split (mm)", float, 4.0, 12.0, 0.5),
               ("underlay", "Unterlage", bool, 0, 0, 0),
               ("underlay_style", "Unterlage-Art", UNDERLAY_STYLES, 0, 0, 0),
-              ("puff_3d", "3D-Puff (Cap-Modus)", bool, 0, 0, 0))
+              ("puff_3d", "3D-Puff (Cap-Modus)", bool, 0, 0, 0),
+              ("as_run", "Als Steppstich (Mittellinie)", bool, 0, 0, 0),
+              ("run_repeats", "Steppstich-Stärke (0=einfach, 1=dreifach)", int, 0, 2, 1),
+              ("glyph_template", "Buchstaben-Aufbau (Profi-Vorlage)",
+               ["auto", "off", "direkt:caesarus_sc", "direkt:dejavu_serif", "direkt:violin_serif"], 0, 0, 0),
+              ("density_mode", "Dichte-Modus", ["nach_breite", "konstant"], 0, 0, 0))
+
+    def to_dict(self) -> dict:
+        d = super().to_dict()
+        if self.glyph:
+            d["glyph"] = self.glyph
+        return d
 
     def local_geom(self):
         return self.geom
+
+    def _centerline_runs(self, g, start=None):
+        """Steppstich entlang der Mittellinie (Skelett) – für kleine Schrift, bei der Satin auf
+        zu kleiner Fläche den Stoff zersticht. Jede Teilfläche wird in einem Zug gestickt."""
+        from ..engine.centerline import centerline_runs
+        x0, y0, x1, y1 = g.bounds
+        h = min(x1 - x0, y1 - y0) if max(x1 - x0, y1 - y0) > 0 else 1.0
+        run_len = min(1.5, max(0.8, 0.3 * max(y1 - y0, 1.0)))
+        return centerline_runs(g, run_len=run_len, start=start, bean=int(self.run_repeats),
+                               end_hint=getattr(self, "_exit_hint", None))
 
     def runs(self, start=None):
         g = self.world_geom()
         if g is None or g.is_empty:
             return []
+        if self.as_run and not self.puff_3d:
+            return self._centerline_runs(g, start)
         spacing = self.spacing * getattr(self, "_density_factor", 1.0)
         pull_comp = self.pull_comp * getattr(self, "_hoop_pc_boost", 1.0)
         eff_spacing = min(spacing, 0.25) if self.puff_3d else spacing
         eff_pc = max(pull_comp, 0.32) if self.puff_3d else pull_comp
+        pct = self.pull_pct / 100.0 * getattr(self, "_hoop_pc_boost", 1.0)
+        fab_id = getattr(self, "_fabric_id", "woven")
+        group = fabric_group(fab_id)
+        ul_style = self.underlay_style
+        if ul_style == "auto":
+            ul_style = {"woven": "auto", "light": "auto-knit", "heavy": "auto-heavy"}[group]
+        by_width = self.density_mode == "nach_breite" and not self.puff_3d
         res = satin_runs(
             g, eff_spacing, eff_pc, self.max_stitch, self.underlay, start, puff_3d=self.puff_3d,
-            underlay_style=self.underlay_style,
+            underlay_style=ul_style, pull_pct=pct,
+            density_group=group if by_width else None,
+            # Objekt-Dichte skaliert die Tabelle (0.40 = Melco-Standard)
+            density_scale=self.spacing / 0.40,
+            end_hint=getattr(self, "_exit_hint", None),
+            glyph=self.glyph or getattr(self, "_glyph", "") or _glyph_from_name(self.name),
+            glyph_template=self.glyph_template,
         )
         out = []
         if not self.puff_3d and res.leftover is not None and not res.leftover.is_empty:
@@ -273,6 +403,18 @@ class RunObject(EmbObject):
         if not lines:
             for p in polygons_of(g):
                 lines.append(LineString(p.exterior.coords))
+        if len(lines) > 1:
+            # Linien-Netz (Umrisszeichnung, SVG-Konturen): verbundene Linien in einem Zug,
+            # Verbindungen doppelt statt Sprung + Schnitt
+            from ..engine.routing import route_lines
+            from ..engine.running import bean_path
+            for tour in route_lines([list(l.coords) for l in lines], start,
+                                    getattr(self, "_exit_hint", None), step=self.stitch_len):
+                pts = tour
+                if self.repeats:
+                    pts = bean_path(pts, self.repeats)
+                out.append(pts)
+            return out
         cur = start
         while lines:
             if cur is not None:
@@ -451,6 +593,117 @@ def color_sorted(objects: list[EmbObject]) -> list[EmbObject]:
     return out
 
 
+def _order_group(group, prev, fp, center, trim_gap: float = 7.0, trim_cost: float = 25.0):
+    """Reihenfolge nicht überlappender Objekte gleicher Farbe: Summe der Lücken zwischen den
+    Formen minimal, und jede Lücke über ``trim_gap`` (= Fadenschnitt) kostet extra.
+
+    Bis 9 Objekte exakt (Held-Karp über Teilmengen), darüber Nächster-Nachbar + 2-opt."""
+    n = len(group)
+
+    def gap(a, b):
+        fa, fb = fp(a), fp(b)
+        if fa is None or fb is None:
+            return dist(center(a), center(b))
+        return max(0.0, fa.distance(fb) - 0.5)
+
+    def cost(d):
+        return d + (trim_cost if d > trim_gap else 0.0)
+
+    G = [[cost(gap(group[i], group[j])) if i != j else 0.0 for j in range(n)] for i in range(n)]
+    # ohne Vorgänger: bei Gleichstand mit dem ursprünglich ersten Objekt beginnen
+    S = [cost(gap(prev, group[i])) if prev is not None else (0.0 if i == 0 else 1e-3) for i in range(n)]
+    if n <= 9:
+        INF = float("inf")
+        best = {(1 << i, i): (S[i], None) for i in range(n)}
+        for mask in range(1, 1 << n):
+            for i in range(n):
+                cur = best.get((mask, i))
+                if cur is None:
+                    continue
+                for j in range(n):
+                    if mask & (1 << j):
+                        continue
+                    k = (mask | (1 << j), j)
+                    c = cur[0] + G[i][j]
+                    if c < best.get(k, (INF, None))[0]:
+                        best[k] = (c, i)
+        full = (1 << n) - 1
+        end = min(range(n), key=lambda i: best[(full, i)][0])
+        seq, mask, i = [], full, end
+        while i is not None:
+            seq.append(i)
+            pi = best[(mask, i)][1]
+            mask &= ~(1 << i)
+            i = pi
+        seq.reverse()
+    else:
+        rem = set(range(n))
+        first = min(rem, key=lambda i: S[i]) if prev is not None else 0
+        seq = [first]
+        rem.discard(first)
+        while rem:
+            nxt = min(rem, key=lambda j: G[seq[-1]][j])
+            seq.append(nxt)
+            rem.discard(nxt)
+
+        def total(sq):
+            return S[sq[0]] + sum(G[a][b] for a, b in zip(sq, sq[1:]))
+        improved = True
+        while improved:
+            improved = False
+            for a in range(n - 1):
+                for b in range(a + 1, n):
+                    cand = seq[:a] + list(reversed(seq[a:b + 1])) + seq[b + 1:]
+                    if total(cand) + 1e-9 < total(seq):
+                        seq, improved = cand, True
+    return [group[i] for i in seq]
+
+
+def optimize_object_order(objects: list[EmbObject]) -> list[EmbObject]:
+    """Minimiert Farbwechsel UND Sprünge innerhalb jedes Farbblocks, ohne Überdeckungen zu ändern.
+
+    1. `color_sorted` gruppiert gleiche Farben, ohne überlappende Objekte zu vertauschen.
+    2. Innerhalb aufeinanderfolgender, paarweise nicht überlappender Objekte derselben Farbe
+       wird nach Nächster-Nachbar-Abstand sortiert (Branching-Effekt: weniger Trims & Sprünge)."""
+    sorted_objs = color_sorted(objects)
+    if len(sorted_objs) <= 2:
+        return sorted_objs
+
+    geoms = {}
+
+    def fp(o: EmbObject):
+        if o.id not in geoms:
+            g = o.world_geom()
+            geoms[o.id] = None if g is None or g.is_empty else g.buffer(0.25)
+        return geoms[o.id]
+
+    def center(o: EmbObject):
+        b = o.bounds()
+        return ((b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5)
+
+    out: list[EmbObject] = []
+    i = 0
+    n = len(sorted_objs)
+    while i < n:
+        # Maximale zusammenhängende Gruppe gleicher Farbe ohne paarweise Überlappung
+        j = i + 1
+        hex_c = sorted_objs[i].thread.hex
+        group = [sorted_objs[i]]
+        while j < n and sorted_objs[j].thread.hex == hex_c:
+            cand = sorted_objs[j]
+            fc = fp(cand)
+            if fc is not None and any(fp(prev) is not None and fc.intersects(fp(prev)) for prev in group):
+                break
+            group.append(cand)
+            j += 1
+        if len(group) >= 2:
+            out.extend(_order_group(group, out[-1] if out else None, fp, center))
+        else:
+            out.extend(group)
+        i = j
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Design
 # ---------------------------------------------------------------------------
@@ -522,7 +775,8 @@ HOOP_NAME_KEYS: dict[str, str] = {
 
 @dataclass
 class Settings:
-    min_trim: float = 1.6       # Verbindungen länger als das → Trim
+    min_trim: float = 1.6       # Verbindungen bis hierhin werden direkt weitergestickt
+    jump_no_trim: float = 7.0   # bis hierhin: Sprung ohne Schnitt (kurzer Faden, später abknipsen)
     tie_in: bool = True
     tie_off: bool = True
     max_stitch: float = 12.1    # mm (Maschinengrenze)
@@ -569,16 +823,36 @@ class Design:
         hidden = unary_union(cores).intersection(obj.world_geom())
         return None if hidden.is_empty or hidden.area < KNOCKOUT_MIN_AREA else hidden
 
+    @staticmethod
+    def _exit_hint(obj: EmbObject, later: list[EmbObject]) -> Pt | None:
+        """Punkt des nächsten Objekts gleicher Farbe, der diesem Objekt am nächsten liegt.
+
+        Das Objekt soll dort aufhören, damit der Weg zum nächsten (z. B. zum nächsten
+        Buchstaben) kurz bleibt und ohne Schnitt gezogen werden kann."""
+        if not later or later[0].thread.hex != obj.thread.hex:
+            return None
+        from shapely.ops import nearest_points
+        g, n = obj.world_geom(), later[0].world_geom()
+        if g is None or n is None or g.is_empty or n.is_empty:
+            return None
+        if g.distance(n) > 12.0:
+            return None  # weit weg: wird ohnehin geschnitten, dann zählt ein guter Einstieg mehr
+        p = nearest_points(n, g)[0]
+        return (p.x, p.y)
+
     def object_runs(self, obj: EmbObject, start, later: list[EmbObject] = ()) -> list[list[Pt]]:
         # Rahmen- und Stoffeinflüsse an das Objekt übergeben
         fabric = fabric_by_id(self.fabric)
         obj._hoop_mode = self.hoop.mode
+        obj._fabric_id = fabric.id
         measured = pull_scale(fabric.id)
         obj._hoop_pc_boost = self.hoop.pc_boost * fabric.pull_factor * measured
         obj._density_factor = fabric.density_factor
         obj._hidden = self._hidden_under(obj, later)
+        obj._exit_hint = self._exit_hint(obj, later)
         hidden_key = "" if obj._hidden is None else f"{obj._hidden.area:.3f}/{obj._hidden.length:.3f}"
-        key = obj.cache_key(start) + f"|{self.hoop.mode}|{fabric.id}|{measured}|{hidden_key}"
+        hint_key = "" if obj._exit_hint is None else f"{obj._exit_hint[0]:.1f},{obj._exit_hint[1]:.1f}"
+        key = obj.cache_key(start) + f"|{self.hoop.mode}|{fabric.id}|{measured}|{hidden_key}|{hint_key}"
         r = self._cache.get((obj.id, key))
         if r is None:
             r = obj.runs(start)
@@ -614,11 +888,16 @@ class Design:
                 block = ColorBlock(obj.thread)
                 plan.blocks.append(block)
                 cur_in_block = None
+                block_geoms = []
             else:
                 cur_in_block = cur
             block.object_ids.append(obj.id)
+            g = obj.world_geom()
+            if g is not None and not g.is_empty and g.geom_type in ("Polygon", "MultiPolygon"):
+                block_geoms.append(g)
+            cover = unary_union(block_geoms).buffer(0.1) if block_geoms else None
             for run in runs:
-                cur_in_block = self._connect(block, cur_in_block, run)
+                cur_in_block = self._connect(block, cur_in_block, run, cover)
                 cur = cur_in_block
         if block is not None and block.stitches:
             self._end_block(block, cur)
@@ -630,10 +909,27 @@ class Design:
             progress(len(vis), len(vis))
         return plan
 
-    def _connect(self, block: ColorBlock, cur: Pt | None, run: list[Pt]) -> Pt:
+    TRAVEL_ON_TOP_MAX = 25.0  # mm: so weit darf ein Verbindungslauf über eigene Farbe laufen
+
+    def _connect(self, block: ColorBlock, cur: Pt | None, run: list[Pt], cover=None) -> Pt:
         s = self.settings
         st = block.stitches
         joined = cur is not None and dist(cur, run[0]) <= s.min_trim
+        if (cur is not None and not joined and cover is not None
+                and dist(cur, run[0]) <= self.TRAVEL_ON_TOP_MAX
+                and self._on_cover(cover, cur, run[0])):
+            # Der Weg liegt ganz auf Flächen derselben Farbe (z. B. von der Blattspitze zum Stiel):
+            # als Steppstich darüber laufen, verschwindet im Deckstich, kein Schnitt, kein loser Faden.
+            run = running_stitch([cur, run[0]], 2.0)[:-1] + run
+            joined = True
+        elif cur is not None and not joined and cover is not None:
+            # Gerade geht nicht (Blattzacken, Buchtungen), aber vielleicht ein Weg innen herum.
+            # Auch für kurze Wege: ein gezogener Faden auf der fertigen Füllung müsste man
+            # sonst von Hand abknipsen.
+            path = self._travel_inside(cover, cur, run[0])
+            if path is not None:
+                run = path[:-1] + run
+                joined = True
         if cur is None:
             st.append(Stitch(run[0][0], run[0][1], Cmd.JUMP))
             if s.tie_in:
@@ -647,13 +943,20 @@ class Design:
                     prev = (st[-2].x, st[-2].y)
                     for p in tie_stitches(cur, prev)[1:]:
                         st.append(Stitch(p[0], p[1]))
-                st.append(Stitch(cur[0], cur[1], Cmd.TRIM))
+                # Kurzer Weg (z. B. zum nächsten Buchstaben): Faden ziehen statt schneiden.
+                # Spart den Trim, die Farbe läuft am Stück; den Faden knipst man danach ab.
+                if dist(cur, run[0]) > s.jump_no_trim:
+                    st.append(Stitch(cur[0], cur[1], Cmd.TRIM))
                 st.append(Stitch(run[0][0], run[0][1], Cmd.JUMP))
                 if s.tie_in:
                     for p in tie_stitches(run[0], run[1] if len(run) > 1 else None)[1:]:
                         st.append(Stitch(p[0], p[1]))
         # Nach Trim + Sprung steht die Nadel auf run[0], nicht mehr auf `cur`
         prev = cur if joined else run[0]
+        if st and st[-1].cmd == Cmd.STITCH:
+            # Vernähstiche o. ä. können die Nadel woanders hinterlassen haben: vom echten
+            # letzten Einstich aus messen, sonst rutscht ein überlanger Stich durch
+            prev = (st[-1].x, st[-1].y)
         for p in run[(0 if joined else 1):]:
             # Stiche länger als Maschinengrenze teilen
             dd = dist(prev, p)
@@ -665,6 +968,30 @@ class Design:
                 st.append(Stitch(p[0], p[1]))
                 prev = p
         return prev
+
+    @staticmethod
+    def _on_cover(cover, a: Pt, b: Pt) -> bool:
+        """Liegt der Weg a→b auf Flächen derselben Farbe? Die Enden dürfen um den
+        Zugausgleich (bis 0.5 mm) über die Form ragen, die Mitte nicht: Eine Lücke zwischen
+        zwei Buchstaben gäbe sonst einen sichtbaren Strich auf dem Stoff."""
+        line = LineString([a, b])
+        L = line.length
+        if L <= 1.2:
+            return cover.distance(Point(a)) < 0.5 and cover.distance(Point(b)) < 0.5
+        from shapely.ops import substring
+        mid = substring(line, 0.5, L - 0.5)
+        return mid.difference(cover).length <= 0.02
+
+    def _travel_inside(self, cover, a: Pt, b: Pt) -> list[Pt] | None:
+        """Steppstich-Weg innerhalb der Flächen derselben Farbe von a nach b (oder None)."""
+        from ..engine.fill import inner_path
+        pa, pb = Point(a), Point(b)
+        for poly in polygons_of(cover.buffer(0.2)):
+            if poly.distance(pa) < 0.8 and poly.distance(pb) < 0.8:  # Zugausgleich ragt etwas über die Form
+                path = inner_path(poly, a, b, 2.0, inset=0.25, max_len=self.TRAVEL_ON_TOP_MAX)
+                if path and len(path) >= 2:
+                    return path
+        return None
 
     def _end_block(self, block: ColorBlock, cur):
         st = block.stitches

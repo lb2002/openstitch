@@ -57,7 +57,7 @@ def _has_lock(x: np.ndarray, y: np.ndarray) -> bool:
     return bool(np.hypot(x[2:4] - x[0], y[2:4] - y[0]).min() < 0.35)
 
 
-def check_runs(t: Trace) -> list[dict]:
+def check_runs(t: Trace, jump_ok: float = 2.0) -> list[dict]:
     out: list[dict] = []
     loose, orphans = [], []
     for r in t.runs():
@@ -80,7 +80,7 @@ def check_runs(t: Trace) -> list[dict]:
     for i in np.nonzero(t.cmd == Cmd.JUMP)[0]:
         p = i - 1
         if p >= 0 and t.cmd[p] == Cmd.STITCH and t.block[p] == t.block[i]:
-            if float(np.hypot(t.x[i] - t.x[p], t.y[i] - t.y[p])) > 2.0:
+            if float(np.hypot(t.x[i] - t.x[p], t.y[i] - t.y[p])) > max(2.0, jump_ok + 0.05):
                 untrimmed.append((t.x[i], t.y[i]))
     if untrimmed:
         out.append({"code": "untrimmed_jump", "severity": "warning", "count": len(untrimmed),
