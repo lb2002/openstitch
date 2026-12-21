@@ -196,6 +196,24 @@ class FillObject(EmbObject):
             g = clean(g.difference(hidden))
             if g is None or g.is_empty:
                 return []
+        parts = polygons_of(g)
+        if len(parts) > 1 and self.direction != "radial":
+            # Inseln einzeln fertig sticken (Unterlage + Deckstich), dann zur nächsten springen.
+            # Erst alle Unterlagen und dann alle Deckstiche hiesse: zweimal über jede Lücke
+            # springen, also doppelt so viele Schnitte (Industrie-Regel: ein Schnitt je Insel).
+            out: list[list[Pt]] = []
+            cur = start
+            todo = list(parts)
+            while todo:
+                k = 0 if cur is None else min(range(len(todo)), key=lambda i: todo[i].distance(Point(cur)))
+                rs = self._runs_for(todo.pop(k), cur)
+                if rs:
+                    out.extend(rs)
+                    cur = rs[-1][-1]
+            return out
+        return self._runs_for(g, start)
+
+    def _runs_for(self, g, start=None):
         spacing = self.spacing * getattr(self, "_density_factor", 1.0)
         # Winkel mit Objekt-Rotation mitdrehen
         a, b, d, e, _, _ = self.transform

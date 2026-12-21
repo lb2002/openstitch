@@ -21,6 +21,9 @@ from shapely.prepared import prep
 from .geom import (Pt, clean, dist, path_along_ring, polygons_of, resample_path, rotate_geom,
                    rotate_pt, subdivide)
 
+TRAVEL_MAX_MM = 80.0   # längster Innenweg statt Schnitt innerhalb einer Fläche
+COVERED_TRAVEL_MAX_MM = 250.0  # Wege, die der Deckstich später zudeckt
+
 PATTERNS: dict[str, list[float]] = {
     # Versatz je Reihe als Bruchteil der Stichlänge
     "standard": [0.0, 0.4, 0.8, 0.2, 0.6],     # kaum sichtbare Diagonalen
@@ -299,6 +302,13 @@ def join_covered_runs(runs: list[list[Pt]], geom, stitch_len: float = 2.5) -> li
             tr = subdivide(a, b, stitch_len)
         else:
             tr = _travel(area, prepared, rings, a, b, stitch_len)
+            if tr is None:
+                for part in polygons_of(geom):
+                    if part.buffer(0.3).contains(Point(a)) and part.buffer(0.3).contains(Point(b)):
+                        # verdeckter Weg (liegt unter dem Deckstich): Länge spielt kaum eine Rolle
+                        tr = inner_path(part, a, b, stitch_len, inset=0.3,
+                                        max_len=max(COVERED_TRAVEL_MAX_MM, 3.0 * dist(a, b)))
+                        break
         if tr is None:
             out.append(list(r))
         else:
@@ -353,6 +363,13 @@ def fill_runs(geom, angle: float = 45.0, spacing: float = 0.4, stitch_len: float
             sec_pts = _stitch_section(secs[si], rev, sl, stitch_len, pat, min_len, spacing)
             if pts_run:
                 tr = _travel(rpoly, prepared, rings, pts_run[-1], sec_pts[0], stitch_len)
+                if tr is None:
+                    # Innerhalb einer zusammenhängenden Fläche wird nie geschnitten (Industrie-Regel,
+                    # wie Wilcom/Ink/Stitch): Weg durchs Innere, auch wenn er länger ist. Ein Schnitt
+                    # kostet Zeit und zwei Vernähknoten, ein Weg in Garnfarbe verschwindet in der Fläche.
+                    d_ab = dist(pts_run[-1], sec_pts[0])
+                    tr = inner_path(rpoly, pts_run[-1], sec_pts[0], stitch_len, inset=0.3,
+                                    max_len=max(TRAVEL_MAX_MM, 3.0 * d_ab))
                 if tr is None:
                     runs.append([rotate_pt(p, angle) for p in pts_run])
                     pts_run = list(sec_pts)
