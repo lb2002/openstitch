@@ -22,6 +22,10 @@ from shapely.geometry import LineString
 from .geom import Pt, dist
 
 SNAP_MM = 0.35  # Linienenden näher als das gelten als derselbe Knoten
+# Höchstens so lange Wege werden doppelt gestickt, um ungerade Knoten zu paaren. Längere Doppel
+# sehen dicker aus als der Rest der Zeichnung (Hoodie-Motiv Dez. 2026: „keine Linie doppelt,
+# gleichmässige Dicke“) – dort lieber ein Sprung zum nächsten Zug.
+DOUBLE_MAX_MM = 3.0
 
 
 def _snap_key(p: Pt, tol: float) -> tuple[int, int]:
@@ -30,6 +34,7 @@ def _snap_key(p: Pt, tol: float) -> tuple[int, int]:
 
 class _Graph:
     def __init__(self):
+        self.virtual: set[int] = set()   # Sprung-Kanten (werden nicht gestickt)
         self.pos: list[Pt] = []
         self.edges: list[tuple[int, int, list[Pt]]] = []   # (u, v, coords u→v)
         self.adj: dict[int, list[int]] = defaultdict(list)  # Knoten → Kanten-Indizes
@@ -102,8 +107,8 @@ def _dijkstra(g: _Graph, src: int, nodes: set[int]):
     return d, prev
 
 
-def _euler(g: _Graph, edges: list[int], start: int) -> list[Pt]:
-    """Hierholzer über die (ggf. doppelten) Kanten; liefert die Punktfolge."""
+def _euler(g: _Graph, edges: list[int], start: int) -> list[list[Pt]]:
+    """Hierholzer über die (ggf. doppelten) Kanten; liefert die Züge (an Sprung-Kanten geteilt)."""
     inc: dict[int, list[int]] = defaultdict(list)
     for k, e in enumerate(edges):
         u, v, _ = g.edges[e]
@@ -124,15 +129,23 @@ def _euler(g: _Graph, edges: list[int], start: int) -> list[Pt]:
         else:
             path.append(stack.pop())
     path.reverse()
+    tours: list[list[Pt]] = []
     pts: list[Pt] = [g.pos[path[0][0]]]
     for (a, _), (b, k) in zip(path, path[1:]):
         u, v, c = g.edges[edges[k]]
+        if edges[k] in g.virtual:
+            if len(pts) >= 2:
+                tours.append(pts)
+            pts = [g.pos[b]]
+            continue
         seg = c if u == a else list(reversed(c))
         pts.extend(seg[1:])
-    return pts
+    if len(pts) >= 2:
+        tours.append(pts)
+    return tours
 
 
-def _tour_component(g: _Graph, comp: set[int], cur: Pt | None, hint: Pt | None) -> list[Pt]:
+def _tour_component(g: _Graph, comp: set[int], cur: Pt | None, hint: Pt | None) -> list[list[Pt]]:
     edges = sorted({e for n in comp for e in g.adj[n]})
     odd = [n for n in comp if len(g.adj[n]) % 2 == 1]
     # Start: ungerader Knoten nahe cur (dort darf der Zug offen beginnen), sonst nächster Knoten
@@ -146,16 +159,35 @@ def _tour_component(g: _Graph, comp: set[int], cur: Pt | None, hint: Pt | None) 
     # Übrige ungerade Knoten gierig paaren (kürzester Weg im Netz), Wege verdoppeln
     todo = [n for n in odd if n not in (start, end)]
     extra: list[int] = []
+    unpaired: list[int] = []
     while todo:
         a = todo.pop()
+        if not todo:
+            unpaired.append(a)
+            continue
         d, prev = _dijkstra(g, a, comp)
         b = min(todo, key=lambda n: d.get(n, math.inf))
+        if d.get(b, math.inf) > DOUBLE_MAX_MM:
+            unpaired.append(a)       # kein kurzer Doppelweg: hier endet/beginnt ein eigener Zug
+            continue
         todo.remove(b)
         x = b
         while x != a and x in prev:
             px, e = prev[x]
             extra.append(e)
             x = px
+    # Übrige ungerade Knoten mit Sprüngen paaren (scherenlang bevorzugt)
+    from .lineart import gap_cost
+    while len(unpaired) >= 2:
+        a = unpaired.pop()
+        b = min(unpaired, key=lambda n: gap_cost(dist(g.pos[a], g.pos[n])))
+        unpaired.remove(b)
+        e = len(g.edges)
+        g.edges.append((a, b, [g.pos[a], g.pos[b]]))
+        g.adj[a].append(e)
+        g.adj[b].append(e)
+        g.virtual.add(e)
+        extra.append(e)
     return _euler(g, edges + extra, start)
 
 
@@ -176,15 +208,17 @@ def route_lines(lines: list[list[Pt]], start: Pt | None = None, end_hint: Pt | N
     cur = start
     while comps:
         if cur is not None:
-            comps.sort(key=lambda cp: min(dist(cur, g.pos[n]) for n in cp))
+            # bündig oder scherenlang anschliessen; Kurzwege dazwischen meiden
+            from .lineart import gap_cost
+            comps.sort(key=lambda cp: gap_cost(min(dist(cur, g.pos[n]) for n in cp)))
         comp = comps.pop(0)
         hint = end_hint if not comps else None
         if comps and hint is None:
             # Ende Richtung nächstes Teilnetz
             nxt = min(comps, key=lambda cp: min(dist(g.pos[n], g.pos[m]) for n in cp for m in comp))
             hint = g.pos[min(nxt, key=lambda n: min(dist(g.pos[n], g.pos[m]) for m in comp))]
-        pts = _tour_component(g, comp, cur, hint)
-        if len(pts) >= 2:
-            out.append(pts)
-            cur = pts[-1]
+        for pts in _tour_component(g, comp, cur, hint):
+            if len(pts) >= 2:
+                out.append(pts)
+                cur = pts[-1]
     return out

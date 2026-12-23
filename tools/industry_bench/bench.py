@@ -118,6 +118,39 @@ def audit(design, plan, pull: bool = True) -> dict:
     out["short_pct"] = float(100.0 * np.mean(length[body] < 0.3)) if body.any() else 0.0
     out["long_pct"] = float(100.0 * np.mean(length > 7.0))
     out["thread_m"] = float(length.sum() / 1000.0)
+    # Strichzeichnungen: doppelt gestickte Länge und unschneidbar kurze Sprünge
+    if all(o.kind in ("run", "text") and not getattr(o, "repeats", 0) for o in design.objects):
+        # doppelt: Stellen, an denen der Faden ein zweites Mal (≥ 2 mm später) dieselbe Linie
+        # abfährt (Abtastung alle 0.2 mm, ohne Vernähstiche)
+        body_seg = seg[body]
+        smp, arc, s0 = [], [], 0.0
+        for a, b, c, d in body_seg:
+            L = math.hypot(c - a, d - b)
+            n = max(1, int(L / 0.2))
+            for k in range(n):
+                tt = (k + 0.5) / n
+                smp.append((a + (c - a) * tt, b + (d - b) * tt))
+                arc.append(s0 + L * tt)
+            s0 += L
+        smp, arc = np.array(smp), np.array(arc)
+        tr = cKDTree(smp)
+        dbl = 0
+        for i, nb in enumerate(tr.query_ball_point(smp, 0.15)):
+            if any(abs(arc[j] - arc[i]) > 2.0 for j in nb):
+                dbl += 1
+        out["double_mm"] = float(dbl * s0 / max(len(smp), 1))
+        jx = t.x[t.cmd == Cmd.JUMP]
+        short = 0
+        st_i = np.nonzero(t.cmd == Cmd.JUMP)[0]
+        for k in st_i:
+            if k > 0 and t.cmd[k - 1] != Cmd.JUMP:
+                e = k
+                while e + 1 < len(t.cmd) and t.cmd[e + 1] == Cmd.JUMP:
+                    e += 1
+                dj = math.hypot(t.x[e] - t.x[k - 1], t.y[e] - t.y[k - 1])
+                if 0.6 < dj < 3.0:
+                    short += 1
+        out["short_jumps"] = short
 
     # Nadelnester
     pen = np.column_stack((t.x[t.cmd == Cmd.STITCH], t.y[t.cmd == Cmd.STITCH]))
@@ -230,6 +263,8 @@ def score(m: dict) -> float:
     s -= min(20.0, m.get("visible_travel_mm", 0) * 0.5)
     s -= 3 * m.get("excess_trims", 0)
     s -= 2 * min(m.get("lock_missing", 0), 5)
+    s -= min(15.0, 0.3 * m.get("double_mm", 0))   # Linien doppelt: dicker als der Rest
+    s -= 2 * m.get("short_jumps", 0)              # Sprungfaden zu kurz für die Schere
     return round(max(0.0, s), 1)
 
 
@@ -265,7 +300,8 @@ def main(argv=None):
         print(f"{name:22} {m['score']:6.1f}  " + "  ".join(
             f"{k}={v:.3g}" if isinstance(v, float) else f"{k}={v}" for k, v in m.items()
             if k in ("edge_pull", "cover_pull", "over_pull_mm", "hot_max", "layers_p99", "short_pct",
-                     "visible_travel_mm", "excess_trims", "lock_missing", "error")), flush=True)
+                     "visible_travel_mm", "excess_trims", "lock_missing", "double_mm", "short_jumps",
+                     "jumps", "error")), flush=True)
     os.makedirs(os.path.join(HERE, "res"), exist_ok=True)
     with open(os.path.join(HERE, "res", f"{tag}.json"), "w", encoding="utf-8") as f:
         json.dump(res, f, indent=1)

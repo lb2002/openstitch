@@ -54,3 +54,8 @@ cloudflare/.wrangler/
 data/linus_usb/
 data/usb_backup_*/
 data/linus_usb_auswertung/
+
+# privat: Leas Motiv, Kundenaufträge, Arbeitsordner
+exports/lea_pullover/
+_claude_tmp/
+backups/

@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import cv2
 import numpy as np
 from PySide6.QtWidgets import QApplication
-from shapely.geometry import LineString, Point, box
+from shapely.geometry import LineString, MultiLineString, Point, box
 
 from openstitch.auto.digitize import AutoParams, auto_digitize
 from openstitch.core.design import Design, FillObject, RunObject, SatinObject
@@ -541,9 +541,10 @@ def test_route_lines_draws_connected_net_in_one_go():
     # Stern aus 4 Armen + loses Stück: Netz in einem Zug, Teilstück separat
     arms = [[(0, 0), (10, 0)], [(0, 0), (-10, 0)], [(0, 0), (0, 10)], [(0, 0), (0, -10)]]
     runs = route_lines(arms + [[(30, 0), (40, 0)]], start=(-12, 0))
-    assert len(runs) == 2
-    star = LineString(runs[0])
-    assert star.length >= 40 - 1e-6
+    # Stern: zwei Züge mit einem Sprung dazwischen statt 20 mm doppelt (gleichmässige Dicke)
+    assert len(runs) == 3
+    star = MultiLineString([LineString(r) for r in runs[:2]])
+    assert abs(star.length - 40) < 1e-6          # nichts doppelt
     for a in arms:
         assert star.buffer(0.01).contains(LineString(a))
     assert runs[0][0] == (-10.0, 0.0)  # beginnt beim Ende nahe am Start

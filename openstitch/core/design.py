@@ -477,9 +477,12 @@ class RunObject(EmbObject):
         if len(lines) > 1:
             # Linien-Netz (Umrisszeichnung, SVG-Konturen): verbundene Linien in einem Zug,
             # Verbindungen doppelt statt Sprung + Schnitt
+            from ..engine.lineart import prepare_lines
             from ..engine.routing import route_lines
             from ..engine.running import bean_path
-            for tour in route_lines([list(l.coords) for l in lines], start,
+            # Doppelte Stücke weg, Enden bündig, Knoten an Abzweigungen (wie von Hand bereinigt)
+            prepared = prepare_lines([list(l.coords) for l in lines])
+            for tour in route_lines(prepared, start,
                                     getattr(self, "_exit_hint", None), step=self.stitch_len):
                 pts = tour
                 if self.repeats:
@@ -999,13 +1002,19 @@ class Design:
                 plan.blocks.append(block)
                 cur_in_block = None
                 block_geoms = []
+                block_lines = []
             else:
                 cur_in_block = cur
             block.object_ids.append(obj.id)
             g = obj.world_geom()
             if g is not None and not g.is_empty and g.geom_type in ("Polygon", "MultiPolygon"):
                 block_geoms.append(g)
+            elif g is not None and not g.is_empty and g.geom_type in ("LineString", "MultiLineString", "LinearRing"):
+                # Strichzeichnung: ein kurzer Weg genau auf einer gezeichneten Linie fällt nicht auf
+                # (nur für das direkte Weitersticken; längere Wege darauf wären doppelte Linien)
+                block_lines.append(g.buffer(0.3))
             cover = unary_union(block_geoms).buffer(0.1) if block_geoms else None
+            self._line_cover = unary_union(block_lines) if block_lines else None
             # Noch nicht gestickte Flächen derselben Farbe (dieses Objekt vor seinem ersten Lauf,
             # die folgenden Objekte bis zum Farbwechsel): ein Verbindungsweg darunter verschwindet
             later_same = []
@@ -1037,7 +1046,14 @@ class Design:
     def _connect(self, block: ColorBlock, cur: Pt | None, run: list[Pt], cover=None, future=None) -> Pt:
         s = self.settings
         st = block.stitches
-        joined = cur is not None and dist(cur, run[0]) <= s.min_trim
+        from ..engine.lineart import BUTT_MM
+        d0 = dist(cur, run[0]) if cur is not None else 0.0
+        # Direkt weitersticken nur, wenn sich die Teile berühren oder der kurze Weg auf der
+        # Zeichnung liegt – sonst wäre ein kleiner gestickter Strich neben dem Motiv zu sehen
+        lc = getattr(self, "_line_cover", None)
+        joined = cur is not None and (d0 <= BUTT_MM or (
+            d0 <= s.min_trim and cover is not None and self._on_cover(cover, cur, run[0])) or (
+            d0 <= s.min_trim and lc is not None and self._on_cover(lc, cur, run[0])))
         if cur is not None and not joined and future is not None:
             # Weg unter dem, was noch kommt (wie Profis: Verbindung unter dem nächsten Objekt)
             path = self._travel_under(future, cover, cur, run[0])

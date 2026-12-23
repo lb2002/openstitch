@@ -52,6 +52,23 @@ def _dumbbell():
     return Point(-18, 0).buffer(10).union(Point(18, 0).buffer(10)).union(box(-18, -2.5, 18, 2.5))
 
 
+def lineart_dome():
+    """Strichzeichnung wie ein Stadt-Motiv im Kreis (frei erfunden): Kreis, Horizont, Kuppel mit
+    Rippen, Turm. Mit typischen Fehlern aus Bild-Vektorisierung: Enden knapp vor der Linie,
+    ein doppelt gezeichnetes Stück, Abzweigungen ohne Knoten."""
+    from shapely.geometry import MultiLineString
+    circle = [(40 * math.cos(t / 90 * math.pi), 40 * math.sin(t / 90 * math.pi)) for t in range(181)]
+    horizon = [(-38.2, 12.0), (38.2, 12.0)]                      # endet 0.4 mm vor dem Kreis
+    dome = [(20 * math.cos(math.pi + t / 40 * math.pi), 12 - 22 * math.sin(t / 40 * math.pi))
+            for t in range(41)]                                    # sitzt auf dem Horizont
+    ribs = [[(-10, -5.9), (-10.5, 11.5)], [(0, -10), (0, 11.6)], [(10, -5.9), (10.5, 11.5)]]
+    dup = [(-15, 12.1), (15, 12.1)]                                # doppelt über dem Horizont
+    tower = [(26, 12), (26, -4), (31, -4), (31, 12)]
+    ring = [(-30 + 2 * math.cos(t / 10 * math.pi), 2 + 2 * math.sin(t / 10 * math.pi)) for t in range(21)]
+    lines = [circle, horizon, dome, *ribs, dup, tower, ring]
+    return MultiLineString([LineString(c) for c in lines])
+
+
 def designs():
     out = {
         "text_treemont_10": lambda: _d(TextObject(NAVY, text="TREEMONT", height=10.0)),
@@ -71,6 +88,7 @@ def designs():
             FillObject(RED, geom=Point(0, 0).buffer(20), angle=30),
             RunObject(NAVY, geom=Point(0, 0).buffer(20).exterior, repeats=1)),
     }
+    out["lineart_dome"] = lambda: _d(RunObject(WHITE, geom=lineart_dome(), stitch_len=2.5))
     if SERIF:
         out["text_serif_12"] = lambda: _d(TextObject(NAVY, text="TREEMONT", height=12.0, font=SERIF))
     return out
