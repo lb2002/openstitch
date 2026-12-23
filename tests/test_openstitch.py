@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import pytest
 import cv2
 import numpy as np
 from PySide6.QtWidgets import QApplication
@@ -575,7 +576,7 @@ def test_outline_from_line_drawing_is_continuous():
 
 
 def _make_logo_pdf(path, with_text=False):
-    import matplotlib
+    matplotlib = pytest.importorskip("matplotlib")  # nur zum Erzeugen der Test-PDF
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.font_manager import FontProperties
