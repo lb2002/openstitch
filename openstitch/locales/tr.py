@@ -390,6 +390,7 @@ TABLE: dict[str, str] = {
     "lbl_outline_min_stroke": 'En kısa çizgi',
     "lbl_outline_stitch": 'Dikiş',
     "outline_bean": 'Üçlü dikiş (belirgin)',
+    "outline_redwork": 'Redwork (her çizgi 2×, eşit, az atlama)',
     "outline_single": 'Düz dikiş (tek, ince)',
     "lbl_outline_subject": 'Yalnızca ana motif (arka planı yok say)',
     "btn_outline_preview": 'Önizlemeyi güncelle',

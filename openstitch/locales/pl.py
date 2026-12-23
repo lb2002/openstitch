@@ -390,6 +390,7 @@ TABLE: dict[str, str] = {
     "lbl_outline_min_stroke": 'Najkrótsza linia',
     "lbl_outline_stitch": 'Ścieg',
     "outline_bean": 'Ścieg potrójny (wyraźny)',
+    "outline_redwork": 'Redwork (każda linia 2×, równo, mało skoków)',
     "outline_single": 'Ścieg prosty (pojedynczy, cienki)',
     "lbl_outline_subject": 'Tylko główny motyw (ignoruj tło)',
     "btn_outline_preview": 'Odśwież podgląd',

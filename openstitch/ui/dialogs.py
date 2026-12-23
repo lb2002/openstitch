@@ -758,6 +758,7 @@ class OutlineDialog(QDialog):
         self.cmb_bean = QComboBox()
         self.cmb_bean.addItem(tr("outline_bean"), 1)
         self.cmb_bean.addItem(tr("outline_single"), 0)
+        self.cmb_bean.addItem(tr("outline_redwork"), 2)
         form.addRow(tr("lbl_outline_stitch"), self.cmb_bean)
         self.chk_subject = QCheckBox(tr("lbl_outline_subject"))
         form.addRow(self.chk_subject)

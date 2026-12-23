@@ -390,6 +390,7 @@ TABLE: dict[str, str] = {
     "lbl_outline_min_stroke": 'Kortste lijn',
     "lbl_outline_stitch": 'Steek',
     "outline_bean": 'Drievoudige steek (krachtig)',
+    "outline_redwork": 'Redwork (elke lijn 2×, gelijkmatig, weinig sprongen)',
     "outline_single": 'Rijgsteek (enkel, fijn)',
     "lbl_outline_subject": 'Alleen hoofdmotief (achtergrond negeren)',
     "btn_outline_preview": 'Voorbeeld bijwerken',

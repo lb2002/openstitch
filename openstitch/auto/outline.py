@@ -38,7 +38,7 @@ class OutlineParams:
     simplify_mm: float = 0.25     # Douglas-Peucker-Toleranz
     bridge_mm: float = 2.5        # Lücken bis zu dieser Länge schliessen (Strich läuft weiter)
     stitch_len: float = 2.0       # Steppstich-Länge
-    bean: int = 1                 # 0 = einfach, 1 = Bohnenstich (kräftiger)
+    bean: int = 1                 # 0 = einfach, 1 = Bohnenstich (kräftiger), 2 = Redwork (jede Linie 2×)
     mode: str = "auto"            # "photo" | "drawing" (fertige Strichzeichnung) | "auto"
     subject_only: bool = False    # Vordergrund freistellen (GrabCut), Hintergrund ignorieren
     color: tuple = (20, 20, 20)
@@ -320,7 +320,8 @@ def outline_design(rgba: np.ndarray, p: OutlineParams | None = None) -> Design:
     p = p or OutlineParams()
     lines = outline_lines(rgba, p)
     obj = RunObject(Thread(tuple(p.color), "Umriss"), geom=MultiLineString(lines) if lines else None,
-                    stitch_len=p.stitch_len, repeats=p.bean)
+                    stitch_len=p.stitch_len, repeats=1 if p.bean == 1 else 0,
+                    redwork=1 if p.bean == 2 else 0)
     obj.name = "Umriss"
     objs = [obj] if lines else []
     if p.caption.strip():
@@ -340,7 +341,7 @@ def _caption_objects(p: OutlineParams, motif_bounds):
     cx = (motif_bounds[0] + motif_bounds[2]) / 2 if motif_bounds else 0.0
     for line in [l.strip() for l in p.caption.splitlines() if l.strip()]:
         t = TextObject(Thread(tuple(p.color), "Umriss"), text=line, font=font, height=h, mode="run")
-        t.run_repeats = p.bean
+        t.run_repeats = 1 if p.bean == 1 else 0
         t.name = f"Text: {line}"
         b = t.bounds()
         t.transform = (1, 0, 0, 1, cx - (b[0] + b[2]) / 2, y - b[1])
