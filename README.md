@@ -152,3 +152,4 @@ Copyright © 2026 **Linus Baumberger** ([@lb2002](https://github.com/lb2002)).
 
 * **Open-source copyleft:** released under the **[GNU AGPL-3.0-or-later](./LICENSE)**. Anyone may use, study, improve and share the software for free; derivative works and network/cloud services must stay open under the same licence.
 * **Commercial / dual licensing:** as original author and copyright holder, **Linus Baumberger (`@lb2002`)** reserves the right to additionally offer OpenStitch Studio under commercial / OEM licences. See [LICENSE](./LICENSE).
+* **Third-party data:** the bundled letter templates come from Ink/Stitch embroidery fonts (SIL OFL 1.1 and CC BY-SA 4.0). See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).

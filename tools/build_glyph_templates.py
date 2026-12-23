@@ -77,15 +77,30 @@ def build(svg_path: str, chars: str = DEFAULT_CHARS) -> dict:
     return {ch: cols for ch, cols in glyphs.items() if ch in chars and cols}
 
 
+def _license_text(name: str) -> str:
+    p = os.path.join(os.path.dirname(__file__), "..", "openstitch", "engine", "glyph_templates", "LICENSE-%s.txt" % name)
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+def _license_name(name: str) -> str:
+    t = _license_text(name)
+    if "CC-BY-SA" in t or "by-sa" in t:
+        return "CC BY-SA 4.0 (Ink/Stitch-Bearbeitung), siehe LICENSE-%s.txt" % name
+    return "SIL Open Font License 1.1, siehe LICENSE-%s.txt" % name
+
+
 if __name__ == "__main__":
     src, name = sys.argv[1], sys.argv[2]
     chars = sys.argv[3] if len(sys.argv) > 3 else DEFAULT_CHARS
     data = {"name": name, "source": "Ink/Stitch embroidery-fonts: " + os.path.basename(os.path.dirname(src)),
-            "license": "SIL Open Font License 1.1 (siehe LICENSE-" + name + ".txt)",
+            "license": _license_name(name),
             "glyphs": build(src, chars)}
     out = os.path.join(os.path.dirname(__file__), "..", "openstitch", "engine", "glyph_templates", name + ".py")
     with open(out, "w", encoding="utf-8") as f:
         f.write('"""Buchstaben-Vorlage (Ink/Stitch-Stickschrift), Lizenz siehe LICENSE-%s.txt.\n'
                 'Erzeugt mit tools/build_glyph_templates.py – nicht von Hand ändern."""\n# flake8: noqa\n' % name)
         f.write("DATA = " + json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
+        # Lizenztext im Modul: so ist er auch in der .exe dabei (PyInstaller packt nur .py sicher ein)
+        f.write("LICENSE_TEXT = " + json.dumps(_license_text(name), ensure_ascii=False) + "\n")
     print(out, len(data["glyphs"]), "Zeichen – in glyph_templates/__init__.py in TEMPLATES eintragen")

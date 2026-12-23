@@ -44,7 +44,7 @@ Add this MCP server entry (no extra packages needed beyond OpenStitch's `.venv`)
 {
   "mcpServers": {
     "openstitch": {
-      "command": "C:\\Users\\linus\\.gemini\\antigravity\\scratch\\openstitch\\.venv\\Scripts\\python.exe",
+      "command": "C:\\path\\to\\openstitch\\.venv\\Scripts\\python.exe",
       "args": ["-m", "openstitch.mcp_server"]
     }
   }
@@ -54,7 +54,7 @@ Add this MCP server entry (no extra packages needed beyond OpenStitch's `.venv`)
 Or register directly in **Claude Code** via CLI:
 
 ```bash
-claude mcp add openstitch -- C:\Users\linus\.gemini\antigravity\scratch\openstitch\.venv\Scripts\python.exe -m openstitch.mcp_server
+claude mcp add openstitch -- C:\path\to\openstitch\.venv\Scripts\python.exe -m openstitch.mcp_server
 ```
 
 ### Live GUI Canvas Control (Watch the AI Digitize Live)

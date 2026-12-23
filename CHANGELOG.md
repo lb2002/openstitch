@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.5.0
+
+Engine work towards industry standard, measured on an audit bench of 47 designs and against 14
+hand-digitised Ink/Stitch fonts (over 1000 letters).
+
+### Line art and photo outlines
+- **No line is stitched twice by accident.** Pieces that lie on an existing line are dropped, ends that stop just short of a line are joined flush, and junctions become real nodes.
+- **Even line weight.** Doubled paths to avoid a jump are limited to 3 mm. Gaps between parts are either flush or at least 3 mm, long enough to cut.
+- **Redwork** (as in Ink/Stitch and Hatch): every line exactly twice, start equals end, very few jumps. Available as a third stitch option for photo outlines; triple stitch stays the default.
+- Short joins are only stitched directly when they run on the drawing.
+
+### Stitch quality
+- Lock stitches follow the stitch path, also in curves (no small zigzags at line ends).
+- Fills never trim inside one connected shape; travel runs under later objects of the same colour.
+- Wide satin and large fills get extra pull compensation; satin density follows the stabiliser profile.
+- Letter templates from Ink/Stitch fonts; Ink/Stitch fonts installed on your computer can be used.
+- Export without rounding drift (VP3 drifted by up to 0.25 mm).
+
+### Checks
+- **New warning when the design comes within 10 mm of the hoop.**
+- The hoop check now centres the design like the machine does. Designs drawn away from 0/0 were wrongly reported as too big.
+- **Registration test file** (`openstitch.analysis.registration`): a cross before and after squares and long jumps tells machine step loss apart from fabric distortion.
+
+### Security
+- Ink/Stitch fonts are only loaded from the known Ink/Stitch font folders.
+- The live bridge drops connections that do not speak its JSON protocol.
+
+### Licences
+- Bundled letter templates now carry their licence text inside the app. The `dejavu_serif` template is correctly marked CC BY-SA 4.0. See `THIRD_PARTY_NOTICES.md`.
+
 ## v0.4.0
 
 ### Virtual stitch-out
