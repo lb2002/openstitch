@@ -6,7 +6,7 @@ Engine work towards industry standard, measured on an audit bench of 47 designs 
 hand-digitised Ink/Stitch fonts (over 1000 letters).
 
 ### SVG import
-- SVG import understands Ink/Stitch files: its stitch-plan preview, density plan, command symbols and ignored layers are no longer stitched; satin columns drawn as two rails become satin areas; manual stitches are kept stitch for stitch. On 11 Ink/Stitch sample motifs the stitched area now matches Ink/Stitch at 93–100 % for most (before 20–85 %).
+- SVG import understands Ink/Stitch files: its stitch-plan preview, density plan, command symbols and ignored layers are no longer stitched; satin columns drawn as two rails become satin areas; manual stitches are kept stitch for stitch. On 11 Ink/Stitch sample motifs the stitched area now matches Ink/Stitch at 87–100 % for nine of them (before 20–87 %). Two stay at 28 %: their feathers are Ink/Stitch ripple effects built from open guide lines, which OpenStitch does not have yet.
 
 ### Line art and photo outlines
 - **No line is stitched twice by accident.** Pieces that lie on an existing line are dropped, ends that stop just short of a line are joined flush, and junctions become real nodes.

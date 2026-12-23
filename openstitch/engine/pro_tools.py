@@ -631,13 +631,16 @@ def import_svg(
         method = next((v for k, v in el.attrib.items() if k.endswith("}stroke_method")), "")
         if method == "manual_stitch":
             style = dict(style, **{"-os-mode": "manual"})
-        elif method == "ripple_stitch" and subs and all(c or math.dist(p[0], p[-1]) < 1e-6 for p, c in subs):
+        elif method == "ripple_stitch" and style.get("fill", "black").strip().lower() == "none" and subs and all(c or math.dist(p[0], p[-1]) < 1e-6 for p, c in subs):
             # Ripple aus geschlossener Kontur: Ink/Stitch füllt die Fläche mit Wellenlinien
             st2 = dict(style)
             st2["fill"], st2["stroke"], st2["fill-opacity"] = style.get("stroke", "black"), "none", style.get("stroke-opacity", "1")
             emit([(p, True) for p, _ in subs], True, m, st2, opacity)
             return
-        rails = _inkstitch_satin_area(el, subs)
+        # Wie Ink/Stitch: Satinsäule nur bei einer Kontur ohne Füllung (gefüllte Formen bleiben Flächen)
+        is_stroke = (style.get("fill", "black").strip().lower() == "none"
+                     and style.get("stroke", "none").strip().lower() not in ("none", ""))
+        rails = _inkstitch_satin_area(el, subs) if is_stroke else None
         if rails is not None:  # Ink/Stitch-Satinsäule: Fläche zwischen den zwei Schienen als Satin
             st2 = dict(style)
             st2["fill"], st2["stroke"], st2["fill-opacity"] = style.get("stroke", "black"), "none", style.get("stroke-opacity", "1")
