@@ -48,6 +48,29 @@ def tie_stitches(p: Pt, toward: Pt | None, length: float = 1.0, side: float = 0.
     return [p, a, b, p]
 
 
+def tie_along(path: list[Pt], length: float = 1.0) -> list[Pt]:
+    """Vernähstiche genau auf dem Stichweg (auch in Kurven): path[0] ist der Ein- bzw.
+    Ausstich, die Löcher liegen 1.0 und 0.5 mm entlang des Wegs. Bei kurzen ersten Stichen
+    in einer Kurve lag der Lock bisher auf der Sehne neben der Linie (kleiner Zacken)."""
+    if len(path) < 2 or path[0] == path[-1] and len(path) == 2:
+        return tie_stitches(path[0], None, length)
+
+    def at(s):
+        acc = 0.0
+        for a, b in zip(path, path[1:]):
+            d = ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5
+            if acc + d >= s and d > 0:
+                t = (s - acc) / d
+                return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            acc += d
+        return path[-1]
+    total = sum(((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 for a, b in zip(path, path[1:]))
+    if total < 0.6 * length:
+        return tie_stitches(path[0], path[-1], length)
+    L = min(length, total)
+    return [path[0], at(L), at(0.5 * L), path[0]]
+
+
 def bean_path(pts: list[Pt], repeats: int = 1) -> list[Pt]:
     """Bohnenstich auf einem fertigen Stichzug: jeder Stich vor-zurück-vor.
 

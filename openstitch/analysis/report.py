@@ -11,6 +11,9 @@ from .checks import check_density, check_needle_pileup, check_runs, check_stitch
 from .coverage import check_coverage
 from .pull import PullResult, simulate_pull
 from .stitches import Trace
+import numpy as np
+
+HOOP_EDGE_MM = 10.0  # darunter: Warnung „wenig Abstand zum Rahmen“
 
 _PENALTY = {"error": 22.0, "warning": 7.0, "info": 1.0}
 _ORDER = {"error": 0, "warning": 1, "info": 2}
@@ -58,6 +61,10 @@ def _hoop_findings(design: Design, t: Trace) -> list[dict]:
         return []
     hoop = design.hoop
     x, y = t.x[m], t.y[m]
+    # Die Maschine legt die Motivmitte (Mitte der Ausdehnung) auf die Rahmenmitte – so schreiben
+    # auch die Exporte. Ohne das galt ein nicht auf 0/0 gezeichnetes Motiv fälschlich als „zu gross“.
+    x = x - (x.min() + x.max()) / 2
+    y = y - (y.min() + y.max()) / 2
     if hoop.round:
         over = (x * x + y * y) ** 0.5 > hoop.width / 2 - hoop.margin_mm
     else:
@@ -65,6 +72,15 @@ def _hoop_findings(design: Design, t: Trace) -> list[dict]:
     if over.any():
         k = int(over.argmax())
         return [{"code": "outside_hoop", "severity": "error", "count": 1, "where": [(float(x[k]), float(y[k]))]}]
+    # Abstand zur Rahmenkante: nah am Rand gibt der eingespannte Stoff nach (Hoodie Dez. 2026)
+    if hoop.round:
+        gap = hoop.width / 2 - (x * x + y * y) ** 0.5
+    else:
+        gap = np.minimum(hoop.width / 2 - abs(x), hoop.height / 2 - abs(y))
+    k = int(gap.argmin())
+    if float(gap[k]) < HOOP_EDGE_MM:
+        return [{"code": "near_hoop_edge", "severity": "warning", "count": 1, "mm": round(float(gap[k]), 1),
+                 "where": [(float(x[k]), float(y[k]))]}]
     return []
 
 

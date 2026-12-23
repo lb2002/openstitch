@@ -51,3 +51,27 @@ def test_registration_test_file():
         assert set(first) & set(last)
         jumps = [(a, b) for a, b in zip(st, st[1:]) if b.cmd == Cmd.JUMP]
         assert max(math.dist((a.x, a.y), (b.x, b.y)) for a, b in jumps) > 50
+
+
+def test_tie_stays_on_curved_path():
+    from openstitch.engine.running import tie_along
+    # Kreisbogen mit sehr kurzen ersten Stichen: Lock-Punkte müssen auf dem Bogen liegen
+    arc = [(10 * math.cos(t / 40), 10 * math.sin(t / 40)) for t in range(30)]
+    for p in tie_along(arc):
+        assert abs(math.hypot(*p) - 10) < 0.02
+
+
+def test_hoop_edge_warning_and_centering():
+    from shapely.geometry import Point
+    from openstitch.analysis.report import simulate_stitchout
+    from openstitch.core.design import HOOPS, Design, RunObject
+    from openstitch.core.stitchplan import Thread
+    th = Thread((0, 0, 0), "s")
+    # 80-mm-Kreis im 9-cm-Rahmen: nur 5 mm Rand → Warnung
+    d = Design(objects=[RunObject(th, geom=Point(0, 0).buffer(40).exterior, repeats=1)], hoop=HOOPS[0])
+    codes = {f.code for f in simulate_stitchout(d, d.build_plan()).findings}
+    assert "near_hoop_edge" in codes
+    # 40-mm-Kreis weit weg vom Ursprung gezeichnet: passt trotzdem (Maschine zentriert)
+    d = Design(objects=[RunObject(th, geom=Point(0, 60).buffer(20).exterior, repeats=1)], hoop=HOOPS[1])
+    codes = {f.code for f in simulate_stitchout(d, d.build_plan()).findings}
+    assert "outside_hoop" not in codes and "near_hoop_edge" not in codes

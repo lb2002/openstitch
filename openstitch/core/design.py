@@ -13,7 +13,7 @@ from shapely.ops import unary_union
 
 from ..engine.fill import fill_runs, join_covered_runs, radial_sectors
 from ..engine.geom import Pt, clean, dist, lines_of, main_axis_angle, polygons_of, directional_grow, tip_safe_grow
-from ..engine.running import bean_stitch, running_stitch, tie_stitches
+from ..engine.running import bean_stitch, running_stitch, tie_along, tie_stitches
 from ..engine.satin import UNDERLAY_STYLES, satin_runs
 from .fabric import StitchProfile, fabric_by_id, pull_scale, stitch_profile
 from .stitchplan import Cmd, ColorBlock, Stitch, StitchPlan, Thread
@@ -1078,15 +1078,14 @@ class Design:
         if cur is None:
             st.append(Stitch(run[0][0], run[0][1], Cmd.JUMP))
             if s.tie_in:
-                for p in tie_stitches(run[0], run[1] if len(run) > 1 else None)[1:]:
+                for p in tie_along(run[:12])[1:]:
                     st.append(Stitch(p[0], p[1]))
         else:
             if joined:
                 pass  # direkt weitersticken
             else:
                 if s.tie_off and len(st) > 2:
-                    prev = (st[-2].x, st[-2].y)
-                    for p in tie_stitches(cur, prev)[1:]:
+                    for p in tie_along(self._tail(st))[1:]:
                         st.append(Stitch(p[0], p[1]))
                 # Kurzer Weg (z. B. zum nächsten Buchstaben): Faden ziehen statt schneiden.
                 # Spart den Trim, die Farbe läuft am Stück; den Faden knipst man danach ab.
@@ -1094,7 +1093,7 @@ class Design:
                     st.append(Stitch(cur[0], cur[1], Cmd.TRIM))
                 st.append(Stitch(run[0][0], run[0][1], Cmd.JUMP))
                 if s.tie_in:
-                    for p in tie_stitches(run[0], run[1] if len(run) > 1 else None)[1:]:
+                    for p in tie_along(run[:12])[1:]:
                         st.append(Stitch(p[0], p[1]))
         # Nach Trim + Sprung steht die Nadel auf run[0], nicht mehr auf `cur`
         prev = cur if joined else run[0]
@@ -1163,11 +1162,26 @@ class Design:
                     return path
         return None
 
+    @staticmethod
+    def _tail(st, n: int = 12) -> list:
+        """Die letzten genähten Punkte rückwärts (für den Endlock entlang des Wegs)."""
+        out = []
+        for x in reversed(st):
+            if x.cmd != Cmd.STITCH:
+                break
+            q = (x.x, x.y)
+            if not out or q != out[-1]:
+                out.append(q)
+            if len(out) >= n:
+                break
+        if len(out) < 2 and len(st) >= 2:
+            out = [(st[-1].x, st[-1].y), (st[-2].x, st[-2].y)]
+        return out
+
     def _end_block(self, block: ColorBlock, cur):
         st = block.stitches
         if self.settings.tie_off and cur is not None and len(st) > 2:
-            prev = (st[-2].x, st[-2].y)
-            for p in tie_stitches(cur, prev)[1:]:
+            for p in tie_along(self._tail(st))[1:]:
                 st.append(Stitch(p[0], p[1]))
         if cur is not None:
             st.append(Stitch(cur[0], cur[1], Cmd.TRIM))

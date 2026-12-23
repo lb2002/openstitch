@@ -119,7 +119,8 @@ def audit(design, plan, pull: bool = True) -> dict:
     out["long_pct"] = float(100.0 * np.mean(length > 7.0))
     out["thread_m"] = float(length.sum() / 1000.0)
     # Strichzeichnungen: doppelt gestickte Länge und unschneidbar kurze Sprünge
-    if all(o.kind in ("run", "text") and not getattr(o, "repeats", 0) for o in design.objects):
+    if all((o.kind == "run" or (o.kind == "text" and getattr(o, "is_run", False)))
+           and not getattr(o, "repeats", 0) for o in design.objects):
         # doppelt: Stellen, an denen der Faden ein zweites Mal (≥ 2 mm später) dieselbe Linie
         # abfährt (Abtastung alle 0.2 mm, ohne Vernähstiche)
         body_seg = seg[body]
