@@ -344,6 +344,26 @@ def _parse_svg_path_d(d: str) -> list[tuple[list[tuple[float, float]], bool]]:
 
 
 # --------------------------------------------------------------- Formen & Stil
+def _inkstitch_helper(el, tag: str) -> bool:
+    """Ink/Stitch-Hilfsebenen und -Befehle, die nicht gestickt werden dürfen: die gerechnete
+    Stich-Vorschau (__inkstitch_stitch_plan__, Zehntausende Linien), der Dichteplan, Befehls-
+    Symbole (Start, Ende, Schnitt) samt Verbindungslinien und Ebenen mit „Ebene ignorieren“.
+    Ohne das wurde z. B. ein Ink/Stitch-Kranich zu 34 000 Objekten."""
+    if (el.get("id") or "").startswith("__inkstitch_"):
+        return True
+    href = (el.get("href") or el.get(_XLINK_HREF) or "").strip()
+    if tag == "use" and href.startswith("#inkstitch_"):
+        return True
+    for k in el.attrib:
+        if k.endswith("connection-start") or k.endswith("connection-end"):
+            return True
+    if tag == "g":
+        for ch in el:
+            if _local(ch.tag) == "use" and (ch.get("href") or ch.get(_XLINK_HREF) or "").strip() == "#inkstitch_ignore_layer":
+                return True
+    return False
+
+
 _SVG_SKIP = {"defs", "clipPath", "mask", "symbol", "marker", "pattern", "style", "metadata", "title",
              "desc", "script", "linearGradient", "radialGradient", "filter", "font", "foreignObject"}
 _SVG_INHERITED = ("fill", "stroke", "stroke-width", "fill-rule", "visibility", "color", "fill-opacity",
@@ -559,6 +579,8 @@ def import_svg(
     def walk(el, ctm, inherited, opacity, active, as_group=False):
         tag = _local(el.tag)
         if not tag or (tag in _SVG_SKIP and not as_group) or len(active) > 32:
+            return
+        if _inkstitch_helper(el, tag):
             return
         visited[0] += 1
         if visited[0] > _SVG_MAX_ELEMENTS:

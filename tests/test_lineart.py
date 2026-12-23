@@ -83,3 +83,21 @@ def test_redwork_every_line_exactly_twice_closed():
     assert len(runs) == 1
     assert abs(LineString(runs[0]).length - 80) < 1e-6
     assert runs[0][0] == runs[0][-1]
+
+
+def test_svg_import_skips_inkstitch_helpers(tmp_path):
+    from openstitch.engine.pro_tools import import_svg
+    svg = tmp_path / "ink.svg"
+    svg.write_text('''<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+      xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="60mm" height="60mm" viewBox="0 0 60 60">
+      <defs><symbol id="inkstitch_trim"><path d="M0 0 L5 5" stroke="#000"/></symbol>
+            <symbol id="inkstitch_ignore_layer"><path d="M0 0 L5 5" stroke="#000"/></symbol></defs>
+      <g inkscape:groupmode="layer"><rect x="10" y="10" width="40" height="40" fill="#c00"/>
+        <use xlink:href="#inkstitch_trim" x="20" y="20"/>
+        <path d="M0 0 L30 30" stroke="#000" inkscape:connection-start="#a"/></g>
+      <g inkscape:groupmode="layer"><use xlink:href="#inkstitch_ignore_layer"/>
+        <circle cx="30" cy="30" r="20" fill="#00c"/></g>
+      <g id="__inkstitch_stitch_plan__"><path d="M0 0 L60 60 L0 60" stroke="#0c0" fill="none"/></g>
+    </svg>''', encoding="utf-8")
+    d = import_svg(str(svg), target_width_mm=None)
+    assert len(d.objects) == 1
