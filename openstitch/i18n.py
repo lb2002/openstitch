@@ -956,6 +956,8 @@ _TABLE.update({
                      "En point droit (ligne médiane)", "Como puntada recta (línea central)"),
     "param_run_repeats": ("Steppstich-Stärke (0=einfach, 1=dreifach)", "Running stitch weight (0 = single, 1 = triple)",
                           "Épaisseur du point droit (0 = simple, 1 = triple)", "Grosor puntada recta (0 = simple, 1 = triple)"),
+    "param_run_redwork": ("Redwork (jede Linie genau 2×, 0/1)", "Redwork (every line exactly twice, 0/1)",
+                          "Redwork (chaque ligne exactement 2×, 0/1)", "Redwork (cada línea exactamente 2×, 0/1)"),
     "param_direction": ("Stichrichtung", "Stitch direction", "Direction des points", "Dirección de puntada"),
     "opt_fest": ("Ein Winkel", "Single angle", "Angle unique", "Ángulo único"),
     "opt_radial": ("Radial (je Lappen zur Spitze)", "Radial (each lobe toward its tip)",

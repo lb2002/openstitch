@@ -459,10 +459,14 @@ class RunObject(EmbObject):
     geom: Any = None  # LineString / MultiLineString
     stitch_len: float = 2.5
     repeats: int = 0  # 0 = einfach, 1 = Dreifachstich, 2 = Fünffach
+    # Redwork (wie Ink/Stitch, Hatch, Wilcom): jede Linie genau zweimal, hin und zurück. Gleich
+    # dicke Linien ohne Sprünge im Netz, Anfang = Ende, Vernähstiche liegen unter dem Rückweg.
+    redwork: int = 0
     kind: str = "run"
 
     PARAMS = (("stitch_len", "Stichlänge (mm)", float, 1.0, 6.0, 0.1),
-              ("repeats", "Wiederholungen (0=einfach, 1=dreifach)", int, 0, 3, 1))
+              ("repeats", "Wiederholungen (0=einfach, 1=dreifach)", int, 0, 3, 1),
+              ("redwork", "Redwork (jede Linie genau 2×)", int, 0, 1, 1))
 
     def local_geom(self):
         return self.geom
@@ -474,7 +478,7 @@ class RunObject(EmbObject):
         if not lines:
             for p in polygons_of(g):
                 lines.append(LineString(p.exterior.coords))
-        if len(lines) > 1:
+        if len(lines) > 1 or (self.redwork and lines):
             # Linien-Netz (Umrisszeichnung, SVG-Konturen): verbundene Linien in einem Zug,
             # Verbindungen doppelt statt Sprung + Schnitt
             from ..engine.lineart import prepare_lines
@@ -483,7 +487,8 @@ class RunObject(EmbObject):
             # Doppelte Stücke weg, Enden bündig, Knoten an Abzweigungen (wie von Hand bereinigt)
             prepared = prepare_lines([list(l.coords) for l in lines])
             for tour in route_lines(prepared, start,
-                                    getattr(self, "_exit_hint", None), step=self.stitch_len):
+                                    getattr(self, "_exit_hint", None), step=self.stitch_len,
+                                    redwork=bool(self.redwork)):
                 pts = tour
                 if self.repeats:
                     pts = bean_path(pts, self.repeats)

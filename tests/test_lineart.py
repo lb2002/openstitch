@@ -75,3 +75,11 @@ def test_hoop_edge_warning_and_centering():
     d = Design(objects=[RunObject(th, geom=Point(0, 60).buffer(20).exterior, repeats=1)], hoop=HOOPS[1])
     codes = {f.code for f in simulate_stitchout(d, d.build_plan()).findings}
     assert "outside_hoop" not in codes and "near_hoop_edge" not in codes
+
+
+def test_redwork_every_line_exactly_twice_closed():
+    arms = [[(0, 0), (10, 0)], [(0, 0), (-10, 0)], [(0, 0), (0, 10)], [(0, 0), (0, -10)]]
+    runs = route_lines(arms, start=(-12, 0), redwork=True)
+    assert len(runs) == 1
+    assert abs(LineString(runs[0]).length - 80) < 1e-6
+    assert runs[0][0] == runs[0][-1]

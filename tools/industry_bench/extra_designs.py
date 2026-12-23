@@ -89,6 +89,7 @@ def designs():
             RunObject(NAVY, geom=Point(0, 0).buffer(20).exterior, repeats=1)),
     }
     out["lineart_dome"] = lambda: _d(RunObject(WHITE, geom=lineart_dome(), stitch_len=2.5))
+    out["lineart_dome_redwork"] = lambda: _d(RunObject(WHITE, geom=lineart_dome(), stitch_len=2.5, redwork=1))
     if SERIF:
         out["text_serif_12"] = lambda: _d(TextObject(NAVY, text="TREEMONT", height=12.0, font=SERIF))
     return out

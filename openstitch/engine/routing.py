@@ -145,8 +145,14 @@ def _euler(g: _Graph, edges: list[int], start: int) -> list[list[Pt]]:
     return tours
 
 
-def _tour_component(g: _Graph, comp: set[int], cur: Pt | None, hint: Pt | None) -> list[list[Pt]]:
+def _tour_component(g: _Graph, comp: set[int], cur: Pt | None, hint: Pt | None,
+                    redwork: bool = False) -> list[list[Pt]]:
     edges = sorted({e for n in comp for e in g.adj[n]})
+    if redwork:
+        # Jede Kante zweimal → alle Knoten gerade → ein geschlossener Zug ab dem Einstieg
+        def near0(p):
+            return min(comp, key=lambda n: dist(g.pos[n], p)) if p is not None else min(comp)
+        return _euler(g, edges + edges, near0(cur))
     odd = [n for n in comp if len(g.adj[n]) % 2 == 1]
     # Start: ungerader Knoten nahe cur (dort darf der Zug offen beginnen), sonst nächster Knoten
     def near(p, cand):
@@ -192,7 +198,8 @@ def _tour_component(g: _Graph, comp: set[int], cur: Pt | None, hint: Pt | None) 
 
 
 def route_lines(lines: list[list[Pt]], start: Pt | None = None, end_hint: Pt | None = None,
-                snap: float = SNAP_MM, step: float | None = None) -> list[list[Pt]]:
+                snap: float = SNAP_MM, step: float | None = None,
+                redwork: bool = False) -> list[list[Pt]]:
     """Verbundene Linien als je einen Zug (Punktfolgen), Teilnetze in guter Reihenfolge.
 
     `step`: Stichlänge. Jede Linie wird vorab unterteilt, damit ein doppelt gestickter
@@ -217,7 +224,7 @@ def route_lines(lines: list[list[Pt]], start: Pt | None = None, end_hint: Pt | N
             # Ende Richtung nächstes Teilnetz
             nxt = min(comps, key=lambda cp: min(dist(g.pos[n], g.pos[m]) for n in cp for m in comp))
             hint = g.pos[min(nxt, key=lambda n: min(dist(g.pos[n], g.pos[m]) for m in comp))]
-        for pts in _tour_component(g, comp, cur, hint):
+        for pts in _tour_component(g, comp, cur, hint, redwork):
             if len(pts) >= 2:
                 out.append(pts)
                 cur = pts[-1]

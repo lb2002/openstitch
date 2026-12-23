@@ -111,9 +111,10 @@ def test_spatial_routing_reduces_travel_and_preserves_overlap():
 
 def test_auto_optimizer_fixes_flawed_design():
     th = Thread((20, 36, 77), "Navy")
-    # Flawed design: shifted outside hoop + dense fill without knockout + tiny non-micro text
+    # Flawed design: too big for the hoop + dense fill without knockout + tiny non-micro text
+    # (the machine centres the design, so only the size can overflow the hoop)
     d = Design(name="Flawed", fabric="woven")
-    d.objects.append(FillObject(th, name="Dense", geom=Polygon([(60, 60), (95, 60), (95, 95), (60, 95)]),
+    d.objects.append(FillObject(th, name="Dense", geom=Polygon([(0, 0), (150, 0), (150, 150), (0, 150)]),
                                 spacing=0.25, knockout=False))
     d.objects.append(TextObject(th, name="Tiny", text="AB", font=default_font(), height=3.5, mode="satin",
                                 transform=(1, 0, 0, 1, 75, 75)))
