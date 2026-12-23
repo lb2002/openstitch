@@ -9,7 +9,7 @@ from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
 from ..auto.palette import nearest_thread
-from ..core.design import ColumnObject, Design, EmbObject, FillObject, RunObject, SatinObject, color_sorted
+from ..core.design import ColumnObject, Design, EmbObject, FillObject, RunObject, SatinObject, StitchesObject, color_sorted
 from ..core.fabric import fabric_by_id
 from ..core.stitchplan import Thread
 from ..engine.geom import clean, main_axis_angle, polygons_of
@@ -358,10 +358,27 @@ def _inkstitch_helper(el, tag: str) -> bool:
         if k.endswith("connection-start") or k.endswith("connection-end"):
             return True
     if tag == "g":
-        for ch in el:
+        for ch in list(el)[:64]:
             if _local(ch.tag) == "use" and (ch.get("href") or ch.get(_XLINK_HREF) or "").strip() == "#inkstitch_ignore_layer":
                 return True
     return False
+
+
+def _inkstitch_satin_area(el, subs):
+    """Ink/Stitch beschreibt eine Satinsäule als Kontur mit zwei Schienen (Teilpfade) plus
+    optionalen Sprossen (inkstitch:satin_column="true"). Als dünne Kontur gelesen würde daraus
+    nur ein Steppstich; hier wird die Fläche zwischen den Schienen zurückgegeben."""
+    flag = next((v for k, v in el.attrib.items() if k.endswith("}satin_column") or k == "satin_column"), None)
+    if str(flag).lower() != "true" or len(subs) < 2:
+        return None
+    def length(pts):
+        return sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+    a, b = (p for p, _ in sorted(subs, key=lambda s: -length(s[0]))[:2])
+    if len(a) < 2 or len(b) < 2:
+        return None
+    if math.dist(a[0], b[0]) + math.dist(a[-1], b[-1]) > math.dist(a[0], b[-1]) + math.dist(a[-1], b[0]):
+        b = list(reversed(b))
+    return list(a) + list(reversed(b))
 
 
 _SVG_SKIP = {"defs", "clipPath", "mask", "symbol", "marker", "pattern", "style", "metadata", "title",
@@ -571,7 +588,7 @@ def import_svg(
             return
         raw_items.append((fill_rgb, fill_geom, stroke_rgb if lines else None, lines, sw,
                           _CAPS.get(style.get("stroke-linecap", "butt"), 2),
-                          _JOINS.get(style.get("stroke-linejoin", "miter"), 2)))
+                          _JOINS.get(style.get("stroke-linejoin", "miter"), 2), style.get("-os-mode", "")))
 
     # Budget gegen „Billion Laughs“-SVGs: verschachtelte <use> können sich exponentiell vervielfachen
     visited = [0]
@@ -580,11 +597,11 @@ def import_svg(
         tag = _local(el.tag)
         if not tag or (tag in _SVG_SKIP and not as_group) or len(active) > 32:
             return
-        if _inkstitch_helper(el, tag):
-            return
         visited[0] += 1
         if visited[0] > _SVG_MAX_ELEMENTS:
             raise ValueError("SVG ist zu komplex (zu viele verschachtelte Elemente / <use>-Kopien).")
+        if _inkstitch_helper(el, tag):
+            return
         st = _svg_style(el)
         if st.get("display", "").lower() == "none":
             return
@@ -611,6 +628,21 @@ def import_svg(
         if style.get("visibility", "visible").lower() in ("hidden", "collapse") or opacity <= 0:
             return
         subs, fillable = _shape_subpaths(tag, el)
+        method = next((v for k, v in el.attrib.items() if k.endswith("}stroke_method")), "")
+        if method == "manual_stitch":
+            style = dict(style, **{"-os-mode": "manual"})
+        elif method == "ripple_stitch" and subs and all(c or math.dist(p[0], p[-1]) < 1e-6 for p, c in subs):
+            # Ripple aus geschlossener Kontur: Ink/Stitch füllt die Fläche mit Wellenlinien
+            st2 = dict(style)
+            st2["fill"], st2["stroke"], st2["fill-opacity"] = style.get("stroke", "black"), "none", style.get("stroke-opacity", "1")
+            emit([(p, True) for p, _ in subs], True, m, st2, opacity)
+            return
+        rails = _inkstitch_satin_area(el, subs)
+        if rails is not None:  # Ink/Stitch-Satinsäule: Fläche zwischen den zwei Schienen als Satin
+            st2 = dict(style)
+            st2["fill"], st2["stroke"], st2["fill-opacity"] = style.get("stroke", "black"), "none", style.get("stroke-opacity", "1")
+            emit([(rails, True)], True, m, st2, opacity)
+            return
         emit(subs, fillable, m, style, opacity)
 
     walk(root, _IDENT, {}, 1.0, frozenset())
@@ -634,7 +666,7 @@ def import_svg(
         return affinity.scale(affinity.translate(geom, -cx, -cy), xfact=scale, yfact=scale, origin=(0, 0))
 
     d = Design(name="SVG_Import", fabric=fabric_by_id(fabric).id)
-    for fill_rgb, fill_geom, stroke_rgb, lines, sw, cap, join in raw_items:
+    for fill_rgb, fill_geom, stroke_rgb, lines, sw, cap, join, mode in raw_items:
         if fill_rgb is not None:  # SVG malt erst die Füllung, dann die Kontur
             th = nearest_thread(fill_rgb)
             for pg in polygons_of(clean(to_mm(fill_geom), 0.2)):
@@ -648,6 +680,11 @@ def import_svg(
             th = nearest_thread(stroke_rgb)
             mm_lines = [to_mm(l) for l in lines]
             w_mm = sw * scale
+            if mode == "manual":  # Ink/Stitch-Handstich: jeder Knoten ist ein Einstich
+                runs = [list(l.coords) for l in mm_lines if len(l.coords) >= 2]
+                if runs:
+                    d.objects.append(StitchesObject(th, name="SVG-Handstich", stitch_runs=runs))
+                continue
             if w_mm < 1.2:  # dünne Kontur -> Bohnenstich
                 geom = mm_lines[0] if len(mm_lines) == 1 else MultiLineString(mm_lines)
                 if geom.length > 0.8:

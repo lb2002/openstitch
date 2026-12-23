@@ -101,3 +101,21 @@ def test_svg_import_skips_inkstitch_helpers(tmp_path):
     </svg>''', encoding="utf-8")
     d = import_svg(str(svg), target_width_mm=None)
     assert len(d.objects) == 1
+
+
+def test_svg_import_inkstitch_satin_column_and_manual_stitch(tmp_path):
+    from openstitch.core.design import SatinObject, StitchesObject
+    from openstitch.engine.pro_tools import import_svg
+    svg = tmp_path / "sat.svg"
+    svg.write_text('''<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkstitch="http://inkstitch.org/namespace"
+      width="60mm" height="60mm" viewBox="0 0 60 60">
+      <path d="M10 10 L50 10 M10 16 L50 16 M20 9 L20 17" fill="none" stroke="#c00" stroke-width="0.26"
+            inkstitch:satin_column="true"/>
+      <path d="M10 40 L20 45 L30 40 L40 45" fill="none" stroke="#00c" stroke-width="0.26"
+            inkstitch:stroke_method="manual_stitch"/>
+    </svg>''', encoding="utf-8")
+    d = import_svg(str(svg), target_width_mm=None)
+    sat = [o for o in d.objects if isinstance(o, SatinObject)]
+    man = [o for o in d.objects if isinstance(o, StitchesObject)]
+    assert len(sat) == 1 and abs(sat[0].geom.area - 40 * 6) < 5
+    assert len(man) == 1 and len(man[0].stitch_runs[0]) == 4

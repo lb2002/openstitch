@@ -5,6 +5,9 @@
 Engine work towards industry standard, measured on an audit bench of 47 designs and against 14
 hand-digitised Ink/Stitch fonts (over 1000 letters).
 
+### SVG import
+- SVG import understands Ink/Stitch files: its stitch-plan preview, density plan, command symbols and ignored layers are no longer stitched; satin columns drawn as two rails become satin areas; manual stitches are kept stitch for stitch. On 11 Ink/Stitch sample motifs the stitched area now matches Ink/Stitch at 93–100 % for most (before 20–85 %).
+
 ### Line art and photo outlines
 - **No line is stitched twice by accident.** Pieces that lie on an existing line are dropped, ends that stop just short of a line are joined flush, and junctions become real nodes.
 - **Even line weight.** Doubled paths to avoid a jump are limited to 3 mm. Gaps between parts are either flush or at least 3 mm, long enough to cut.
