@@ -368,7 +368,10 @@ def _inkstitch_attr(el, name: str, default=None):
     return next((v for k, v in el.attrib.items() if k.endswith("}" + name) or k == name), default)
 
 
-def _inkstitch_ripple_lines(el, subs, max_lines: int = 200):
+_SVG_MAX_RIPPLE_POINTS = 2_000_000
+
+
+def _inkstitch_ripple_lines(el, subs, max_lines: int = 200, budget=None):
     """Ink/Stitch-Ripple mit zwei Schienen: line_count Zwischenlinien, Abstand nach `exponent`
     (1 = gleichmässig), `flip` beginnt an der anderen Schiene. Liefert eine durchgehende Linie
     (Zickzack von Linie zu Linie) oder None."""
@@ -403,6 +406,10 @@ def _inkstitch_ripple_lines(el, subs, max_lines: int = 200):
     if str(_inkstitch_attr(el, "flip", "")).lower() == "true":
         a, b = b, a
     n = max(8, min(400, int(max(length(a), length(b)) / 0.5) + 2))
+    if budget is not None:  # Gesamtbudget gegen absichtlich aufgeblähte Dateien
+        budget[0] -= count * n
+        if budget[0] < 0:
+            raise ValueError("SVG ist zu komplex (zu viele Ripple-Linien).")
     ra, rb = resample(a, n), resample(b, n)
     if ra is None or rb is None:
         return None
@@ -642,6 +649,7 @@ def import_svg(
 
     # Budget gegen „Billion Laughs“-SVGs: verschachtelte <use> können sich exponentiell vervielfachen
     visited = [0]
+    ripple_budget = [_SVG_MAX_RIPPLE_POINTS]  # alle Ripple-Linien der Datei zusammen
 
     def walk(el, ctm, inherited, opacity, active, as_group=False):
         tag = _local(el.tag)
@@ -690,7 +698,7 @@ def import_svg(
         elif method == "ripple_stitch" and len(subs) >= 2:
             # Ripple zwischen zwei Schienen (wie eine Satinsäule gezeichnet): Ink/Stitch legt
             # line_count Linien zwischen die Schienen und stickt sie im Zickzack am Stück
-            lines = _inkstitch_ripple_lines(el, subs)
+            lines = _inkstitch_ripple_lines(el, subs, budget=ripple_budget)
             if lines:
                 emit([(lines, False)], False, m, dict(style, **{"-os-mode": "ripple"}), opacity)
                 return
