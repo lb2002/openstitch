@@ -7,10 +7,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import pytest
 import cv2
 import numpy as np
 from PySide6.QtWidgets import QApplication
-from shapely.geometry import LineString, Point, box
+from shapely.geometry import LineString, MultiLineString, Point, box
 
 from openstitch.auto.digitize import AutoParams, auto_digitize
 from openstitch.core.design import Design, FillObject, RunObject, SatinObject
@@ -386,3 +387,355 @@ def test_column_object_stitches_perpendicular_and_round_trips(tmp_path):
     save_project(d, path)
     c2 = load_project(path).objects[0]
     assert c2.kind == "column" and abs(c2.width - 3.0) < 1e-9
+
+
+# --- Weniger Schnitte: Buchstaben am Stück, kleine Schrift als Steppstich -------------------
+def _trims_inside(obj):
+    from openstitch.core.design import Design
+    from openstitch.core.stitchplan import Cmd
+    plan = Design(objects=[obj]).build_plan()
+    return sum(1 for b in plan.blocks for s in b.stitches if s.cmd == Cmd.TRIM) - 1
+
+
+def test_serif_satin_letters_need_no_inner_trims():
+    from openstitch.text import TextObject, default_font
+    from openstitch.core.stitchplan import Thread
+    serif = "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf"
+    import os
+    font = serif if os.path.exists(serif) else default_font()
+    for ch in "TREON":
+        t = TextObject(Thread((0, 0, 0), "k"), text=ch, font=font, height=10, mode="satin")
+        assert _trims_inside(t) == 0, ch
+
+
+def test_satin_as_run_stitches_each_letter_in_one_go():
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+    from openstitch.core.design import SatinObject
+    from openstitch.core.stitchplan import Thread
+    # „E“ aus Balken, 5 mm hoch
+    e = unary_union([box(0, 0, 0.7, 5), box(0, 0, 3, 0.7), box(0, 2.15, 2.4, 2.85), box(0, 4.3, 3, 5)])
+    s = SatinObject(Thread((0, 0, 0), "k"), geom=e, as_run=True)
+    runs = s.runs()
+    assert len(runs) == 1
+    # alle vier Striche werden erreicht (Enden der Arme liegen auf dem Lauf)
+    pts = runs[0]
+    for end in ((2.6, 0.35), (2.0, 2.5), (2.6, 4.65), (0.35, 0.3)):
+        assert min(((p[0] - end[0]) ** 2 + (p[1] - end[1]) ** 2) ** 0.5 for p in pts) < 0.6, end
+    sat = SatinObject(Thread((0, 0, 0), "k"), geom=e)
+    # Einstichlöcher zählen (Bohnenstich trifft dieselben Löcher mehrfach)
+    holes = {(round(p[0], 2), round(p[1], 2)) for r in runs for p in r}
+    assert len(holes) < sum(len(r) for r in sat.runs()) / 2
+
+
+def test_small_text_auto_is_running_stitch():
+    from openstitch.text import TextObject
+    from openstitch.core.stitchplan import Thread
+    t = TextObject(Thread((0, 0, 0), "k"), text="EST. 2021", height=3.0)
+    assert t.is_run
+    big = TextObject(Thread((0, 0, 0), "k"), text="EST", height=8.0)
+    assert not big.is_run
+
+
+def test_short_gaps_between_letters_are_jumps_without_trim():
+    from openstitch.core.design import Design
+    from openstitch.core.stitchplan import Cmd
+    from openstitch.text import TextObject, default_font
+    from openstitch.core.stitchplan import Thread
+    t = TextObject(Thread((0, 0, 0), "k"), text="TREEMONT", font=default_font(), height=10, mode="satin")
+    d = Design(objects=[t])
+    trims = sum(1 for b in d.build_plan().blocks for s in b.stitches if s.cmd == Cmd.TRIM)
+    d.settings.trim_policy = "standard"
+    d.settings.jump_no_trim = 0.0          # altes Verhalten: jeder Sprung wird geschnitten
+    d.invalidate()
+    trims_old = sum(1 for b in d.build_plan().blocks for s in b.stitches if s.cmd == Cmd.TRIM)
+    assert trims < trims_old
+    assert trims <= trims_old - 3
+
+
+def test_satin_pull_pct_widens_columns():
+    from shapely.geometry import box
+    from openstitch.core.design import SatinObject
+    from openstitch.core.stitchplan import Thread
+    bar = box(-10, -1, 10, 1)
+
+    def width(o):
+        ys = [p[1] for r in o.runs() for p in r]
+        return max(ys) - min(ys)
+    plain = SatinObject(Thread((0, 0, 0), "k"), geom=bar, pull_comp=0.0, pull_pct=0.0)
+    comp = SatinObject(Thread((0, 0, 0), "k"), geom=bar, pull_comp=0.0, pull_pct=10.0)
+    assert width(comp) > width(plain) + 0.3
+
+
+def test_fill_ends_next_to_following_object_of_same_color():
+    """Blatt + Stiel: Die Füllung läuft auf den Stiel zu, dazwischen braucht es keinen Schnitt."""
+    from openstitch.core.stitchplan import Cmd, Thread
+    red = Thread((200, 0, 30), "r")
+    leaf = FillObject(red, geom=box(-10, -20, 10, 0))
+    stem = SatinObject(red, geom=box(-0.8, -1.0, 0.8, 6))   # Stiel ragt ins Blatt
+    d = Design(objects=[leaf, stem])
+    trims = sum(1 for b in d.build_plan().blocks for s in b.stitches if s.cmd == Cmd.TRIM)
+    assert trims == 1   # nur am Ende der Farbe
+
+
+def test_treemont_satin_has_no_trims_between_letters():
+    from openstitch.core.stitchplan import Cmd, Thread
+    from openstitch.text import TextObject, default_font
+    t = TextObject(Thread((0, 0, 0), "k"), text="TREEMONT", font=default_font(), height=10, mode="satin")
+    d = Design(objects=[t])
+    trims = sum(1 for b in d.build_plan().blocks for s in b.stitches if s.cmd == Cmd.TRIM)
+    assert trims <= 2
+
+
+def test_bean_run_triples_each_stitch_but_not_backtracks():
+    from openstitch.engine.running import bean_path
+    line = [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (1.0, 0.0), (1.0, 1.0)]
+    out = bean_path(line, 1)
+    # 4 Segmente, eines davon (2→1) ist Rückweg: 3 Segmente dreifach, 1 einfach
+    assert len(out) == 1 + 3 * 3 + 1
+    assert out[0] == (0.0, 0.0) and out[-1] == (1.0, 1.0)
+
+
+def test_period_is_stitched_as_visible_dot():
+    from shapely.geometry import Point
+    from openstitch.engine.centerline import centerline_runs
+    dot = Point(0, 0).buffer(0.45)
+    runs = centerline_runs(dot, run_len=1.0)
+    assert len(runs) == 1 and len(runs[0]) >= 5
+    xs = [p[0] for p in runs[0]]
+    assert max(xs) - min(xs) > 0.4
+
+
+def test_hairline_satin_is_widened_to_minimum_column():
+    from openstitch.engine.satin import MIN_COLUMN_MM
+    from openstitch.core.stitchplan import Thread
+    hair = box(-8, -0.3, 8, 0.3)    # 0.6 mm Haarstrich
+    o = SatinObject(Thread((0, 0, 0), "k"), geom=hair, pull_comp=0.0, underlay=False)
+    ys = [p[1] for r in o.runs() for p in r if abs(p[0]) < 6]
+    assert max(ys) - min(ys) >= MIN_COLUMN_MM - 0.05
+
+
+def test_short_stitch_alternates_in_tight_inner_curve():
+    from openstitch.engine.satin import _zigzag
+    # Fächer: alle linken Einstiche fast im selben Punkt (enge Innenkurve)
+    cross = []
+    for i in range(12):
+        c = (0.2 * i, 1.0)
+        cross.append((c, (0.0, 0.0), (0.2 * i, 2.0)))
+    pts = _zigzag(cross, 7.0)
+    left = [p for i, p in enumerate(pts) if i % 2 == 0]
+    at_pivot = sum(1 for p in left if abs(p[0]) < 1e-9 and abs(p[1]) < 1e-9)
+    assert at_pivot <= len(left) // 2 + 1   # jeder zweite wird gekürzt
+
+
+def test_branch_rails_stop_shortly_inside_existing_column():
+    from shapely.geometry import box
+    from openstitch.engine.satin import JOIN_OVERLAP, _clamp_into
+    stem = box(-1, -5, 1, 5)
+    p = _clamp_into(stem, (4.0, 0.0), (-1.0, 0.0), JOIN_OVERLAP)
+    assert abs(p[0] - (1.0 - JOIN_OVERLAP)) < 1e-6
+    assert _clamp_into(stem, (4.0, 0.0), (2.0, 0.0), JOIN_OVERLAP) == (2.0, 0.0)
+
+
+def test_route_lines_draws_connected_net_in_one_go():
+    from openstitch.engine.routing import route_lines
+    # Stern aus 4 Armen + loses Stück: Netz in einem Zug, Teilstück separat
+    arms = [[(0, 0), (10, 0)], [(0, 0), (-10, 0)], [(0, 0), (0, 10)], [(0, 0), (0, -10)]]
+    runs = route_lines(arms + [[(30, 0), (40, 0)]], start=(-12, 0))
+    # Stern: zwei Züge mit einem Sprung dazwischen statt 20 mm doppelt (gleichmässige Dicke)
+    assert len(runs) == 3
+    star = MultiLineString([LineString(r) for r in runs[:2]])
+    assert abs(star.length - 40) < 1e-6          # nichts doppelt
+    for a in arms:
+        assert star.buffer(0.01).contains(LineString(a))
+    assert runs[0][0] == (-10.0, 0.0)  # beginnt beim Ende nahe am Start
+
+
+def test_bridge_gaps_joins_dashed_line():
+    from skimage.morphology import skeletonize
+    from openstitch.auto.outline import bridge_gaps
+    m = np.zeros((40, 200), bool)
+    for x0 in range(10, 190, 30):
+        m[20, x0:x0 + 24] = True       # Striche mit 6 px Lücke
+    sk = bridge_gaps(skeletonize(m), 8)
+    n, _ = cv2.connectedComponents(sk.astype(np.uint8), connectivity=8)
+    assert n - 1 == 1
+
+
+def test_outline_from_line_drawing_is_continuous():
+    from openstitch.auto.outline import OutlineParams, outline_design
+    img = np.full((400, 400, 3), 255, np.uint8)
+    cv2.circle(img, (200, 200), 150, (0, 0, 0), 5)
+    cv2.line(img, (200, 50), (200, 350), (0, 0, 0), 5)
+    rgba = np.dstack([img, np.full((400, 400), 255, np.uint8)])
+    d = outline_design(rgba, OutlineParams(width_mm=60, bean=0))
+    plan = d.build_plan()
+    # Kreis + Durchmesser hängen zusammen → ein Zug ohne Schnitt dazwischen
+    assert plan.trim_count <= 1
+    assert plan.stitch_count > 100
+
+
+def _make_logo_pdf(path, with_text=False):
+    matplotlib = pytest.importorskip("matplotlib")  # nur zum Erzeugen der Test-PDF
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.patches import Circle, PathPatch
+    from matplotlib.textpath import TextPath
+    fig = plt.figure(figsize=(4, 2))
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, 4)
+    ax.set_ylim(0, 2)
+    ax.axis("off")
+    ax.add_patch(Circle((0.6, 1), 0.45, color="#d01818"))
+    ax.add_patch(PathPatch(TextPath((1.2, 0.75), "STAGE", size=0.55, prop=FontProperties(weight="bold")),
+                           color="#101010", lw=0))
+    if with_text:
+        ax.text(1.2, 0.2, "LIFE", fontsize=20)
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def test_pdf_logo_vectors_imported(tmp_path):
+    from openstitch.io.pdf_vector import import_vector_logo, pdf_to_svg
+    f = tmp_path / "logo.pdf"
+    _make_logo_pdf(str(f))
+    res = pdf_to_svg(str(f))
+    assert res.complete and res.paths >= 2
+    assert abs(res.width_mm - 101.6) < 0.5          # echte Grösse (4 Zoll)
+    d, _ = import_vector_logo(str(f), target_width_mm=80)
+    colors = {o.thread.color for o in d.objects}
+    assert any(c[0] > 150 and c[1] < 80 for c in colors)   # Rot erkannt
+    assert any(max(c) < 60 for c in colors)                # Schwarz erkannt
+    b = d.bounds()
+    assert abs((b[2] - b[0]) - 80) < 3
+    assert d.build_plan().stitch_count > 500
+
+
+def test_pdf_with_real_text_falls_back_to_image(tmp_path):
+    from openstitch.io.pdf_vector import pdf_to_svg, render_pdf_page
+    f = tmp_path / "logo_text.pdf"
+    _make_logo_pdf(str(f), with_text=True)
+    res = pdf_to_svg(str(f))
+    assert res.text_objects >= 1 and not res.complete and res.notes
+    img = render_pdf_page(str(f), px_long_side=600)
+    assert img.shape == (300, 600, 4)
+    # Kreis wird rot gerendert (Kanalreihenfolge RGB)
+    r, g, b = img[150, 90, :3]
+    assert r > 150 and g < 80 and b < 80
+
+
+def test_sharp_skeleton_corner_is_split_into_two_columns():
+    from openstitch.engine.satin import skeleton_branches
+    v = LineString([(0, 0), (4, 10), (8, 0)]).buffer(0.9, cap_style=2, join_style=1)
+    brs = skeleton_branches(v)
+    corner = [b for b in brs if b.corner_start or b.corner_end]
+    assert len(corner) >= 2
+    # gerader Balken bleibt eine Säule
+    bar = skeleton_branches(box(0, 0, 10, 1.6))
+    assert not any(b.corner_start or b.corner_end for b in bar)
+
+
+def test_object_order_minimises_gaps_and_trims():
+    from openstitch.core.design import optimize_object_order
+    th = Thread((0, 0, 0), "k")
+    xs = [0, 40, 10, 30, 20]
+    objs = [FillObject(th, geom=box(x, 0, x + 6, 6)) for x in xs]
+    order = [o.geom.bounds[0] for o in optimize_object_order(objs)]
+    assert order in ([0, 10, 20, 30, 40], [40, 30, 20, 10, 0])
+
+
+def test_tie_stitches_use_distinct_holes_along_path():
+    from openstitch.engine.running import tie_stitches
+    pts = tie_stitches((0.0, 0.0), (5.0, 0.0))
+    assert pts[0] == pts[-1] == (0.0, 0.0)
+    holes = {(round(x, 2), round(y, 2)) for x, y in pts}
+    assert len(holes) == 3
+    assert all(x >= 0 for x, _ in pts)      # Richtung des folgenden Zugs: wird zugedeckt
+
+
+def test_export_dialog_runs_quality_check():
+    from openstitch.ui.export_dialog import ExportDialog
+    w = MainWindow()
+    th = Thread((0, 0, 0), "k")
+    w.set_design(Design(objects=[FillObject(th, geom=box(0, 0, 20, 10))]))
+    w.wait_for_plan()
+    dlg = ExportDialog(w)
+    assert "/100" in dlg.lbl_quality.text()
+    assert dlg.quality_errors == 0
+
+
+def test_outline_with_caption_below():
+    from openstitch.auto.outline import OutlineParams, outline_design
+    img = np.full((300, 300, 3), 255, np.uint8)
+    cv2.circle(img, (150, 150), 100, (0, 0, 0), 4)
+    rgba = np.dstack([img, np.full((300, 300), 255, np.uint8)])
+    d = outline_design(rgba, OutlineParams(width_mm=50, caption="14.02.2026\nfür immer"))
+    assert len(d.objects) == 3
+    motif, l1, l2 = d.objects
+    assert l1.bounds()[1] > motif.bounds()[3] and l2.bounds()[1] > l1.bounds()[3]
+    assert abs((l1.bounds()[0] + l1.bounds()[2]) / 2 - (motif.bounds()[0] + motif.bounds()[2]) / 2) < 1.0
+    assert d.build_plan().stitch_count > 200
+
+
+def test_glyph_template_builds_t_like_pro_font():
+    """T nach Profi-Vorlage: zwei Balkenhälften, Stamm, Fuss – Stiche quer zum Strich, keine Flicken."""
+    from openstitch.engine.glyph_template import template_columns, glyph_from_name
+    from openstitch.engine.satin import satin_runs
+    from openstitch.text import glyph_shapes
+    from openstitch.engine.geom import polygons_of
+    import glob
+    serif = (glob.glob("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf") or [None])[0]
+    assert glyph_from_name("TREEMONT - T") == "T" and glyph_from_name("Blatt") == ""
+    if serif is None:
+        return
+    ch, g, _ = glyph_shapes("T", serif, 10)[0]
+    poly = polygons_of(g)[0]
+    cols = template_columns(poly, "T", 0.4)
+    assert cols is not None and len(cols) >= 3
+    # Stamm: Stiche (L→R) liegen waagrecht, also quer zum senkrechten Strich
+    stem = max(cols, key=lambda c: abs(c[0][0][1] - c[-1][0][1]))
+    for _, L, R in stem[len(stem) // 4: 3 * len(stem) // 4]:
+        assert abs(R[1] - L[1]) < 0.35 * abs(R[0] - L[0]) + 0.05
+    res = satin_runs(poly, 0.4, 0.15, 7.0, True, None, glyph="T")
+    assert res.template and len(res.runs) == 1        # am Stück, kein Schnitt im Buchstaben
+    assert res.leftover is None or res.leftover.is_empty
+
+
+def test_glyph_template_falls_back_for_unknown_shapes():
+    """Passt die Vorlage nicht (anderer Buchstabe / Form), bleibt es bei der Skelett-Methode."""
+    from shapely.geometry import box
+    from openstitch.engine.satin import satin_runs
+    res = satin_runs(box(0, 0, 2, 10), 0.4, 0.15, 7.0, True, None, glyph="O")
+    assert not res.template and res.runs
+    res = satin_runs(box(0, 0, 2, 10), 0.4, 0.15, 7.0, True, None, glyph="T", glyph_template="off")
+    assert not res.template
+
+
+def test_satin_glyph_survives_project_roundtrip(tmp_path):
+    from openstitch.core.design import SatinObject
+    from openstitch.core.stitchplan import Thread
+    from openstitch.io import project
+    from shapely.geometry import box
+    d = Design(objects=[SatinObject(Thread((0, 0, 0), "k"), geom=box(0, 0, 2, 10), glyph="I", glyph_template="off")])
+    f = tmp_path / "g.ostitch"
+    project.save_project(d, str(f))
+    o = project.load_project(str(f)).objects[0]
+    assert o.glyph == "I" and o.glyph_template == "off"
+
+
+def test_radial_fill_follows_lobes_like_a_leaf():
+    """Blatt mit Lappen: radial = jeder Lappen eigener Winkel zur Spitze, am Stück gestickt."""
+    from shapely.geometry import Polygon
+    from openstitch.core.stitchplan import Cmd, Thread
+    from openstitch.engine.fill import radial_sectors
+    # Dreilappiges „Blatt“: Lappen nach links, oben, rechts; Basis unten bei (0, 0)
+    leaf = Polygon([(0, 0), (-9, -4), (-3, -5), (-2, -11), (0, -6), (2, -11), (3, -5), (9, -4)]).buffer(0.6)
+    secs = radial_sectors(leaf, (0.0, 0.0))
+    assert len(secs) >= 3
+    angles = sorted(round(a) for _, a in secs)
+    assert min(angles) < 45 and max(angles) > 135      # links und rechts gegensätzlich
+    f = FillObject(Thread((200, 0, 30), "r"), geom=leaf, direction="radial", radial_center=(0.0, 0.0))
+    plan = Design(objects=[f]).build_plan()
+    trims = sum(1 for b in plan.blocks for s in b.stitches if s.cmd == Cmd.TRIM)
+    assert trims <= 1 and plan.stitch_count > 100

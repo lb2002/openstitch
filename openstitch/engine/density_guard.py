@@ -44,6 +44,7 @@ def optimize_stitches_for_melco(
         return stitches
 
     grid: dict[tuple[int, int], int] = defaultdict(int)
+    holes: set[tuple[int, int]] = set()   # schon gestochene Löcher (0.1 mm Raster)
     out: list[Stitch] = []
     last_xy: tuple[float, float] | None = None
 
@@ -62,6 +63,12 @@ def optimize_stitches_for_melco(
             if d < min_stitch_mm and not is_last_of_run and not _is_turn(last_xy, s, stitches[i + 1]):
                 continue
 
+        hole = (int(round(s.x * 10)), int(round(s.y * 10)))
+        if hole in holes:
+            # Dasselbe Loch nochmals (Bohnenstich, Vernähen): kein neuer Einstich in den Stoff
+            out.append(s)
+            last_xy = (s.x, s.y)
+            continue
         cell = (int(math.floor(s.x / cell_size_mm)), int(math.floor(s.y / cell_size_mm)))
         # Anfang und Ende eines Laufs bleiben: Dort sitzen die Vernähstiche, die den Faden halten
         near_end = any(stitches[j].cmd != Cmd.STITCH
@@ -75,6 +82,7 @@ def optimize_stitches_for_melco(
                 continue
 
         grid[cell] += 1
+        holes.add(hole)
         out.append(s)
         last_xy = (s.x, s.y)
 

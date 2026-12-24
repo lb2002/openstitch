@@ -24,7 +24,7 @@ def calibration_design(fabric_id: str) -> Design:
     """Satinbalken ohne Zugkompensation: Seine Breite zeigt den Einzug ohne jede Korrektur."""
     bar = LineString([(-BAR_LENGTH / 2, 0), (BAR_LENGTH / 2, 0)]).buffer(BAR_WIDTH / 2, cap_style=2)
     return Design(name="Calibration", fabric=fabric_id,
-                  objects=[SatinObject(Thread((30, 30, 30), "Black"), name="Measure this bar", geom=bar, pull_comp=0.0)])
+                  objects=[SatinObject(Thread((30, 30, 30), "Black"), name="Measure this bar", geom=bar, pull_comp=0.0, pull_pct=0.0)])
 
 
 def predicted_shrink(fabric: Fabric) -> float:

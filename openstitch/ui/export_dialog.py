@@ -135,6 +135,19 @@ class ExportDialog(QDialog):
             self.list_threads.addItem(QListWidgetItem(icon, f"{i}. {b.thread.name or b.thread.hex}  {b.thread.code}".rstrip()))
         root.addWidget(self.list_threads, 1)
 
+        # Qualitätsprüfung vor dem Export: virtueller Probestick (Dichte, Stichlängen,
+        # Vernähung, Einstiche an einem Punkt). Fehler werden vor dem Speichern nachgefragt.
+        qrow = QHBoxLayout()
+        self.lbl_quality = QLabel()
+        self.lbl_quality.setWordWrap(True)
+        qrow.addWidget(self.lbl_quality, 1)
+        btn_doc = QPushButton(tr("exp_quality_open"))
+        btn_doc.clicked.connect(self._open_doctor)
+        qrow.addWidget(btn_doc)
+        root.addLayout(qrow)
+        self.quality_errors = 0
+        self._check_quality(design, plan)
+
         self.lbl_result = QLabel()
         self.lbl_result.setWordWrap(True)
         root.addWidget(self.lbl_result)
@@ -152,6 +165,37 @@ class ExportDialog(QDialog):
         row.addWidget(self.btn_save)
         root.addLayout(row)
         self._update_path()
+
+    # ------------------------------------------------------------ Qualität
+    def _check_quality(self, design, plan):
+        if not plan.stitch_count:
+            self.lbl_quality.setText("")
+            return
+        try:
+            from ..analysis import simulate_stitchout
+            rep = simulate_stitchout(design, plan)
+        except Exception as exc:  # noqa: BLE001 - Prüfung darf den Export nie verhindern
+            self.lbl_quality.setText(tr("exp_quality_failed").format(exc))
+            return
+        bad = [f for f in rep.findings if f.severity in ("error", "warning")]
+        self.quality_errors = sum(1 for f in bad if f.severity == "error")
+        if not bad:
+            self.lbl_quality.setProperty("severity", "ok")
+            self.lbl_quality.setText(tr("exp_quality_ok").format(score=rep.score))
+        else:
+            names = []
+            for f in bad[:4]:
+                t = tr(f"chk_{f.code}_t")
+                names.append(("⛔ " if f.severity == "error" else "⚠ ") + (t if not t.startswith("chk_") else f.code))
+            self.lbl_quality.setProperty("severity", "error" if self.quality_errors else "warning")
+            self.lbl_quality.setText(tr("exp_quality_issues").format(score=rep.score) + "\n" + "\n".join(names))
+        self.lbl_quality.style().unpolish(self.lbl_quality)
+        self.lbl_quality.style().polish(self.lbl_quality)
+
+    def _open_doctor(self):
+        fn = getattr(self.win, "action_quality_doctor", None)
+        if fn is not None:
+            fn()
 
     # ---------------------------------------------------------------- Zielort
     def _fill_targets(self):
@@ -194,6 +238,11 @@ class ExportDialog(QDialog):
 
     def save(self):
         path = self.target_path()
+        if self.quality_errors:
+            ans = QMessageBox.question(self, tr("exp_title"), tr("exp_quality_confirm"),
+                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if ans != QMessageBox.Yes:
+                return
         if not self._may_replace(path):
             return
         plan = self.win.canvas.plan

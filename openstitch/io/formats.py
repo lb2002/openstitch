@@ -56,7 +56,9 @@ def plan_to_pattern(plan: StitchPlan) -> pe.EmbPattern:
         if bi > 0:
             p.add_command(pe.COLOR_CHANGE)
         for s in block.stitches:
-            x, y = (s.x - cx) * 10, (s.y - cy) * 10
+            # Absolut auf 0.1 mm runden: die Writer bilden Deltas – aus ungerundeten Werten würde
+            # jedes Delta einzeln gerundet und der Fehler liefe über tausende Stiche auf (VP3: 0.25 mm)
+            x, y = round((s.x - cx) * 10), round((s.y - cy) * 10)
             if s.cmd == Cmd.STITCH:
                 p.add_stitch_absolute(pe.STITCH, x, y)
             elif s.cmd == Cmd.JUMP:

@@ -8,6 +8,7 @@ import numpy as np
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
+    QPlainTextEdit,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -29,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..auto.digitize import AutoParams, AutoResult, auto_digitize, load_image
+from ..auto.outline import OutlineParams, outline_design
 from ..auto.photostitch import PhotoStitchParams, generate_photostitch
 from ..core.design import Design
 from ..core.stitchplan import StitchPlan, Thread
@@ -387,7 +389,7 @@ class TextDialog(QDialog):
         form.addRow(tr("lbl_arc_radius"), self.sp_arc)
 
         self.cmb_mode = QComboBox()
-        for mode in ("auto", "satin", "fill"):
+        for mode in ("auto", "satin", "fill", "run"):
             self.cmb_mode.addItem(tr(f"text_mode_{mode}"), mode)
         if existing:
             idx = self.cmb_mode.findData(existing.mode)
@@ -711,3 +713,102 @@ class PhotoStitchDialog(QDialog):
         except Exception as exc:
             QMessageBox.critical(self, tr("dlg_error"), str(exc))
 
+
+
+class OutlineDialog(QDialog):
+    """Foto oder Zeichnung → Linienmotiv in Steppstich/Bohnenstich (Umriss-Motiv)."""
+
+    def __init__(self, image_path: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("dlg_outline_title"))
+        self.resize(860, 480)
+        self.rgba = load_image(image_path)
+        self.result_design: Design | None = None
+        root = QVBoxLayout(self)
+        top = QHBoxLayout()
+        self.lbl_orig = QLabel()
+        self.lbl_orig.setAlignment(Qt.AlignCenter)
+        self.lbl_orig.setPixmap(_np_to_pixmap(self.rgba, 320))
+        top.addWidget(self.lbl_orig, 1)
+        self.lbl_prev = QLabel()
+        self.lbl_prev.setAlignment(Qt.AlignCenter)
+        self.lbl_prev.setMinimumSize(320, 320)
+        top.addWidget(self.lbl_prev, 1)
+        grp = QGroupBox(tr("grp_outline_settings"))
+        form = QFormLayout(grp)
+        self.sp_width = QDoubleSpinBox()
+        self.sp_width.setRange(30.0, 280.0)
+        self.sp_width.setValue(90.0)
+        self.sp_width.setSuffix(" mm")
+        form.addRow(tr("lbl_target_width"), self.sp_width)
+        self.cmb_mode = QComboBox()
+        for mode in ("auto", "photo", "drawing"):
+            self.cmb_mode.addItem(tr(f"outline_mode_{mode}"), mode)
+        form.addRow(tr("lbl_outline_mode"), self.cmb_mode)
+        self.sp_detail = QDoubleSpinBox()
+        self.sp_detail.setRange(0.0, 1.0)
+        self.sp_detail.setSingleStep(0.1)
+        self.sp_detail.setValue(0.4)
+        form.addRow(tr("lbl_outline_detail"), self.sp_detail)
+        self.sp_min = QDoubleSpinBox()
+        self.sp_min.setRange(0.5, 15.0)
+        self.sp_min.setValue(3.0)
+        self.sp_min.setSuffix(" mm")
+        form.addRow(tr("lbl_outline_min_stroke"), self.sp_min)
+        self.cmb_bean = QComboBox()
+        self.cmb_bean.addItem(tr("outline_bean"), 1)
+        self.cmb_bean.addItem(tr("outline_single"), 0)
+        self.cmb_bean.addItem(tr("outline_redwork"), 2)
+        form.addRow(tr("lbl_outline_stitch"), self.cmb_bean)
+        self.chk_subject = QCheckBox(tr("lbl_outline_subject"))
+        form.addRow(self.chk_subject)
+        self.ed_caption = QPlainTextEdit()
+        self.ed_caption.setPlaceholderText(tr("ph_outline_caption"))
+        self.ed_caption.setFixedHeight(54)
+        form.addRow(tr("lbl_outline_caption"), self.ed_caption)
+        self.sp_cap_h = QDoubleSpinBox()
+        self.sp_cap_h.setRange(3.0, 20.0)
+        self.sp_cap_h.setValue(5.0)
+        self.sp_cap_h.setSuffix(" mm")
+        form.addRow(tr("lbl_outline_caption_h"), self.sp_cap_h)
+        btn_prev = QPushButton(tr("btn_outline_preview"))
+        btn_prev.clicked.connect(self._preview)
+        form.addRow(btn_prev)
+        top.addWidget(grp, 1)
+        root.addLayout(top, 1)
+        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        btns.button(QDialogButtonBox.Ok).setText(tr("btn_outline_apply"))
+        btns.button(QDialogButtonBox.Cancel).setText(tr("btn_cancel"))
+        btns.accepted.connect(self._run)
+        btns.rejected.connect(self.reject)
+        root.addWidget(btns)
+        self._preview()
+
+    def _params(self) -> OutlineParams:
+        return OutlineParams(width_mm=self.sp_width.value(), detail=self.sp_detail.value(),
+                             min_stroke_mm=self.sp_min.value(), bean=int(self.cmb_bean.currentData()),
+                             mode=self.cmb_mode.currentData(), subject_only=self.chk_subject.isChecked(),
+                             caption=self.ed_caption.toPlainText(), caption_height_mm=self.sp_cap_h.value())
+
+    def _preview(self):
+        try:
+            d = outline_design(self.rgba, self._params())
+            plan = d.build_plan()
+        except Exception as exc:  # pragma: no cover - nur Anzeige
+            self.lbl_prev.setText(str(exc))
+            return
+        if not plan.stitch_count:
+            self.lbl_prev.setText("–")
+            return
+        from ..render import render_image
+        b = plan.bounds()
+        size = max(b[2] - b[0], b[3] - b[1], 10.0)
+        img = render_image(plan, px_per_mm=min(320.0 / size, 10.0), margin_mm=2.0, background=(240, 236, 228))
+        self.lbl_prev.setPixmap(QPixmap.fromImage(img).scaled(320, 320, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def _run(self):
+        try:
+            self.result_design = outline_design(self.rgba, self._params())
+            self.accept()
+        except Exception as exc:
+            QMessageBox.critical(self, tr("dlg_error"), str(exc))

@@ -9,7 +9,8 @@ from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
 from ..auto.palette import nearest_thread
-from ..core.design import Design, EmbObject, FillObject, RunObject, SatinObject
+from ..core.design import ColumnObject, Design, EmbObject, FillObject, RunObject, SatinObject, StitchesObject, color_sorted
+from ..core.fabric import fabric_by_id
 from ..core.stitchplan import Thread
 from ..engine.geom import clean, main_axis_angle, polygons_of
 
@@ -343,6 +344,43 @@ def _parse_svg_path_d(d: str) -> list[tuple[list[tuple[float, float]], bool]]:
 
 
 # --------------------------------------------------------------- Formen & Stil
+def _inkstitch_helper(el, tag: str) -> bool:
+    """Ink/Stitch-Hilfsebenen und -Befehle, die nicht gestickt werden dürfen: die gerechnete
+    Stich-Vorschau (__inkstitch_stitch_plan__, Zehntausende Linien), der Dichteplan, Befehls-
+    Symbole (Start, Ende, Schnitt) samt Verbindungslinien und Ebenen mit „Ebene ignorieren“.
+    Ohne das wurde z. B. ein Ink/Stitch-Kranich zu 34 000 Objekten."""
+    if (el.get("id") or "").startswith("__inkstitch_"):
+        return True
+    href = (el.get("href") or el.get(_XLINK_HREF) or "").strip()
+    if tag == "use" and href.startswith("#inkstitch_"):
+        return True
+    for k in el.attrib:
+        if k.endswith("connection-start") or k.endswith("connection-end"):
+            return True
+    if tag == "g":
+        for ch in list(el)[:64]:
+            if _local(ch.tag) == "use" and (ch.get("href") or ch.get(_XLINK_HREF) or "").strip() == "#inkstitch_ignore_layer":
+                return True
+    return False
+
+
+def _inkstitch_satin_area(el, subs):
+    """Ink/Stitch beschreibt eine Satinsäule als Kontur mit zwei Schienen (Teilpfade) plus
+    optionalen Sprossen (inkstitch:satin_column="true"). Als dünne Kontur gelesen würde daraus
+    nur ein Steppstich; hier wird die Fläche zwischen den Schienen zurückgegeben."""
+    flag = next((v for k, v in el.attrib.items() if k.endswith("}satin_column") or k == "satin_column"), None)
+    if str(flag).lower() != "true" or len(subs) < 2:
+        return None
+    def length(pts):
+        return sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+    a, b = (p for p, _ in sorted(subs, key=lambda s: -length(s[0]))[:2])
+    if len(a) < 2 or len(b) < 2:
+        return None
+    if math.dist(a[0], b[0]) + math.dist(a[-1], b[-1]) > math.dist(a[0], b[-1]) + math.dist(a[-1], b[0]):
+        b = list(reversed(b))
+    return list(a) + list(reversed(b))
+
+
 _SVG_SKIP = {"defs", "clipPath", "mask", "symbol", "marker", "pattern", "style", "metadata", "title",
              "desc", "script", "linearGradient", "radialGradient", "filter", "font", "foreignObject"}
 _SVG_INHERITED = ("fill", "stroke", "stroke-width", "fill-rule", "visibility", "color", "fill-opacity",
@@ -493,9 +531,21 @@ _JOINS = {"miter": 2, "miter-clip": 2, "arcs": 1, "bevel": 3, "round": 1}
 _SVG_MAX_ELEMENTS = 50_000
 
 
-def import_svg(path: str, target_width_mm: float | None = 95.0) -> Design:
-    """Importiert eine SVG-Vektordatei direkt als editierbare Stick-Objekte (Satin/Tatami/Run).
-    target_width_mm=None: echte physische Grösse aus width/height/viewBox (falls angegeben, sonst 95 mm)."""
+def import_svg(
+    path: str,
+    target_width_mm: float | None = 95.0,
+    *,
+    stroke_as_column: bool = False,
+    optimize_colors: bool = False,
+    overlap_mm: float = 0.0,
+    fabric: str = "woven",
+) -> Design:
+    """Importiert eine SVG-Vektordatei direkt als editierbare Stick-Objekte (Satin/Column/Tatami/Run).
+    target_width_mm=None: echte physische Grösse aus width/height/viewBox (falls angegeben, sonst 95 mm).
+    stroke_as_column=True: breite Konturen (1.2–10 mm) direkt als echte Satinsäulen (ColumnObject) mit
+        exakter Mittellinie und Gehrung statt gerasterter Skelettierung.
+    optimize_colors=True: minimiert Farbwechsel ohne die Überdeckung zu verändern.
+    overlap_mm>0: fügt eine schmale Überlappungslippe unter angrenzenden späteren Flächen hinzu."""
     tree = ET.parse(path)
     root = tree.getroot()
     ids = {el.get("id"): el for el in root.iter() if isinstance(el.tag, str) and el.get("id")}
@@ -538,7 +588,7 @@ def import_svg(path: str, target_width_mm: float | None = 95.0) -> Design:
             return
         raw_items.append((fill_rgb, fill_geom, stroke_rgb if lines else None, lines, sw,
                           _CAPS.get(style.get("stroke-linecap", "butt"), 2),
-                          _JOINS.get(style.get("stroke-linejoin", "miter"), 2)))
+                          _JOINS.get(style.get("stroke-linejoin", "miter"), 2), style.get("-os-mode", "")))
 
     # Budget gegen „Billion Laughs“-SVGs: verschachtelte <use> können sich exponentiell vervielfachen
     visited = [0]
@@ -550,6 +600,8 @@ def import_svg(path: str, target_width_mm: float | None = 95.0) -> Design:
         visited[0] += 1
         if visited[0] > _SVG_MAX_ELEMENTS:
             raise ValueError("SVG ist zu komplex (zu viele verschachtelte Elemente / <use>-Kopien).")
+        if _inkstitch_helper(el, tag):
+            return
         st = _svg_style(el)
         if st.get("display", "").lower() == "none":
             return
@@ -576,6 +628,24 @@ def import_svg(path: str, target_width_mm: float | None = 95.0) -> Design:
         if style.get("visibility", "visible").lower() in ("hidden", "collapse") or opacity <= 0:
             return
         subs, fillable = _shape_subpaths(tag, el)
+        method = next((v for k, v in el.attrib.items() if k.endswith("}stroke_method")), "")
+        if method == "manual_stitch":
+            style = dict(style, **{"-os-mode": "manual"})
+        elif method == "ripple_stitch" and style.get("fill", "black").strip().lower() == "none" and subs and all(c or math.dist(p[0], p[-1]) < 1e-6 for p, c in subs):
+            # Ripple aus geschlossener Kontur: Ink/Stitch füllt die Fläche mit Wellenlinien
+            st2 = dict(style)
+            st2["fill"], st2["stroke"], st2["fill-opacity"] = style.get("stroke", "black"), "none", style.get("stroke-opacity", "1")
+            emit([(p, True) for p, _ in subs], True, m, st2, opacity)
+            return
+        # Wie Ink/Stitch: Satinsäule nur bei einer Kontur ohne Füllung (gefüllte Formen bleiben Flächen)
+        is_stroke = (style.get("fill", "black").strip().lower() == "none"
+                     and style.get("stroke", "none").strip().lower() not in ("none", ""))
+        rails = _inkstitch_satin_area(el, subs) if is_stroke else None
+        if rails is not None:  # Ink/Stitch-Satinsäule: Fläche zwischen den zwei Schienen als Satin
+            st2 = dict(style)
+            st2["fill"], st2["stroke"], st2["fill-opacity"] = style.get("stroke", "black"), "none", style.get("stroke-opacity", "1")
+            emit([(rails, True)], True, m, st2, opacity)
+            return
         emit(subs, fillable, m, style, opacity)
 
     walk(root, _IDENT, {}, 1.0, frozenset())
@@ -598,8 +668,8 @@ def import_svg(path: str, target_width_mm: float | None = 95.0) -> Design:
     def to_mm(geom):
         return affinity.scale(affinity.translate(geom, -cx, -cy), xfact=scale, yfact=scale, origin=(0, 0))
 
-    d = Design(name="SVG_Import")
-    for fill_rgb, fill_geom, stroke_rgb, lines, sw, cap, join in raw_items:
+    d = Design(name="SVG_Import", fabric=fabric_by_id(fabric).id)
+    for fill_rgb, fill_geom, stroke_rgb, lines, sw, cap, join, mode in raw_items:
         if fill_rgb is not None:  # SVG malt erst die Füllung, dann die Kontur
             th = nearest_thread(fill_rgb)
             for pg in polygons_of(clean(to_mm(fill_geom), 0.2)):
@@ -613,12 +683,49 @@ def import_svg(path: str, target_width_mm: float | None = 95.0) -> Design:
             th = nearest_thread(stroke_rgb)
             mm_lines = [to_mm(l) for l in lines]
             w_mm = sw * scale
+            if mode == "manual":  # Ink/Stitch-Handstich: jeder Knoten ist ein Einstich
+                runs = [list(l.coords) for l in mm_lines if len(l.coords) >= 2]
+                if runs:
+                    d.objects.append(StitchesObject(th, name="SVG-Handstich", stitch_runs=runs))
+                continue
             if w_mm < 1.2:  # dünne Kontur -> Bohnenstich
                 geom = mm_lines[0] if len(mm_lines) == 1 else MultiLineString(mm_lines)
                 if geom.length > 0.8:
                     d.objects.append(RunObject(th, name="SVG-Kontur", geom=geom, repeats=1))
+            elif stroke_as_column and w_mm <= 10.0:  # echte Satinsäule entlang der exakten Mittellinie
+                geom = mm_lines[0] if len(mm_lines) == 1 else MultiLineString(mm_lines)
+                if geom.length > 0.5:
+                    d.objects.append(ColumnObject(th, name="SVG-Kontur (Säule)", geom=geom, width=round(w_mm, 2)))
             else:  # breite Kontur -> Satinband entlang der Linie
                 band = clean(unary_union([l.buffer(w_mm / 2.0, cap_style=cap, join_style=join) for l in mm_lines]), 0.05)
                 if not band.is_empty:
                     d.objects.append(SatinObject(th, name="SVG-Kontur (Satin)", geom=band))
+
+    if overlap_mm > 0 and len(d.objects) > 1:
+        later_union = None
+        for idx in range(len(d.objects) - 1, -1, -1):
+            obj = d.objects[idx]
+            fp = obj.footprint()
+            if later_union is not None and isinstance(obj, (FillObject, SatinObject)) and fp is not None:
+                lip = later_union.buffer(0.05).difference(later_union.buffer(-0.75))
+                grow = obj.geom.buffer(overlap_mm, join_style=1).intersection(lip)
+                if not grow.is_empty:
+                    obj.geom = clean(unary_union([obj.geom, grow]))
+            if fp is not None and not fp.is_empty:
+                later_union = fp if later_union is None else unary_union([later_union, fp])
+
+    if optimize_colors and len(d.objects) > 1:
+        d.objects = color_sorted(d.objects)
+    # Was der Import nicht übernehmen kann, melden statt stillschweigend weglassen
+    skipped = {"text": 0, "image": 0}
+    for el in root.iter():
+        if isinstance(el.tag, str) and _local(el.tag) in skipped:
+            skipped[_local(el.tag)] += 1
+    d.import_warnings = []
+    if skipped["text"]:
+        d.import_warnings.append(f"{skipped['text']} Text-Element(e) sind echte Schrift und wurden nicht übernommen "
+                                 "– im Grafikprogramm in Pfade umwandeln oder in OpenStitch als Text neu setzen.")
+    if skipped["image"]:
+        d.import_warnings.append(f"{skipped['image']} eingebettete(s) Pixelbild(er) wurden nicht übernommen "
+                                 "– dafür die Bild-Digitalisierung verwenden.")
     return d

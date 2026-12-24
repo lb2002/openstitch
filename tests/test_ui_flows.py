@@ -152,7 +152,7 @@ def test_hidden_stitches_are_removed_only_when_fully_covered():
     assert any(abs(x) < 14.8 and abs(y) < 14.8 for x, y in pts)
     under.knockout = False
     without = d.build_plan()
-    assert without.stitch_count > with_knockout.stitch_count * 1.1
+    assert without.stitch_count > with_knockout.stitch_count * 1.08  # Verbindungsläufe statt Schnitte kosten ein paar Stiche
 
 
 def test_thin_lettering_keeps_its_fill_underneath():
@@ -279,11 +279,13 @@ def test_crash_report_is_written(win, monkeypatch):
 
 def test_small_outline_text_is_flagged_but_micro_is_not():
     from openstitch.text import TextObject
-    small = TextObject(RED, text="Ab", height=3.0)
+    small = TextObject(RED, text="Ab", height=3.0, mode="satin")
     micro = TextObject(RED, text="Ab", height=3.0, font="builtin:micro")
+    auto_run = TextObject(RED, text="Ab", height=3.0)       # auto → Steppschrift
     codes = lambda o: {f.code for f in simulate_stitchout(Design(objects=[o]), Design(objects=[o]).build_plan(), physics=False).findings}
     assert "small_text" in codes(small)
     assert "small_text" not in codes(micro)
+    assert auto_run.is_run and "small_text" not in codes(auto_run)
 
 
 def test_calibration_dialog_stores_measurement(win):

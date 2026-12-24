@@ -11,6 +11,9 @@ from .checks import check_density, check_needle_pileup, check_runs, check_stitch
 from .coverage import check_coverage
 from .pull import PullResult, simulate_pull
 from .stitches import Trace
+import numpy as np
+
+HOOP_EDGE_MM = 10.0  # darunter: Warnung „wenig Abstand zum Rahmen“
 
 _PENALTY = {"error": 22.0, "warning": 7.0, "info": 1.0}
 _ORDER = {"error": 0, "warning": 1, "info": 2}
@@ -58,6 +61,10 @@ def _hoop_findings(design: Design, t: Trace) -> list[dict]:
         return []
     hoop = design.hoop
     x, y = t.x[m], t.y[m]
+    # Die Maschine legt die Motivmitte (Mitte der Ausdehnung) auf die Rahmenmitte – so schreiben
+    # auch die Exporte. Ohne das galt ein nicht auf 0/0 gezeichnetes Motiv fälschlich als „zu gross“.
+    x = x - (x.min() + x.max()) / 2
+    y = y - (y.min() + y.max()) / 2
     if hoop.round:
         over = (x * x + y * y) ** 0.5 > hoop.width / 2 - hoop.margin_mm
     else:
@@ -65,6 +72,15 @@ def _hoop_findings(design: Design, t: Trace) -> list[dict]:
     if over.any():
         k = int(over.argmax())
         return [{"code": "outside_hoop", "severity": "error", "count": 1, "where": [(float(x[k]), float(y[k]))]}]
+    # Abstand zur Rahmenkante: nah am Rand gibt der eingespannte Stoff nach (Hoodie Dez. 2026)
+    if hoop.round:
+        gap = hoop.width / 2 - (x * x + y * y) ** 0.5
+    else:
+        gap = np.minimum(hoop.width / 2 - abs(x), hoop.height / 2 - abs(y))
+    k = int(gap.argmin())
+    if float(gap[k]) < HOOP_EDGE_MM:
+        return [{"code": "near_hoop_edge", "severity": "warning", "count": 1, "mm": round(float(gap[k]), 1),
+                 "where": [(float(x[k]), float(y[k]))]}]
     return []
 
 
@@ -72,7 +88,8 @@ def _small_text_findings(design: Design) -> list[dict]:
     """Umriss-Schriften laufen unter 4.5 mm zu; die Einstrich-Schrift ist genau dafür gemacht."""
     out = []
     for o in design.objects:
-        if o.visible and o.kind == "text" and o.height < SMALL_TEXT_MM and not o.is_micro:
+        if (o.visible and o.kind == "text" and o.height < SMALL_TEXT_MM and not o.is_micro
+                and not o.is_run):
             x0, y0, x1, y1 = o.bounds()
             out.append({"code": "small_text", "severity": "warning", "object": o.name or o.text,
                         "mm": float(o.height), "where": [((x0 + x1) / 2, (y0 + y1) / 2)]})
@@ -90,7 +107,7 @@ def simulate_stitchout(design: Design | None, plan: StitchPlan, fabric: Fabric |
     raw: list[dict] = []
     max_stitch = design.settings.max_stitch if design is not None else 12.1
     raw += check_stitch_lengths(t, max_stitch)
-    raw += check_runs(t)
+    raw += check_runs(t, design.settings.trim_threshold() if design is not None else 2.0)
     raw += check_needle_pileup(t)
     dens, peak = check_density(t, fabric.max_layers)
     raw += dens

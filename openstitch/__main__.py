@@ -59,12 +59,33 @@ def _create_splash_pixmap() -> QPixmap:
     return pix
 
 
+def _parse_bridge_port(argv: list[str]) -> int | None:
+    for i, arg in enumerate(argv):
+        if arg == "--bridge":
+            if i + 1 < len(argv) and argv[i + 1].isdigit():
+                return int(argv[i + 1])
+            from .bridge import DEFAULT_BRIDGE_PORT
+            return DEFAULT_BRIDGE_PORT
+        if arg.startswith("--bridge="):
+            return int(arg.split("=", 1)[1])
+    return None
+
+
 def main():
+    if "--mcp" in sys.argv:
+        from .mcp_server import main as mcp_main
+        mcp_main()
+        return
+    if "--cli" in sys.argv:
+        idx = sys.argv.index("--cli")
+        from .cli import run_cli
+        sys.exit(run_cli(sys.argv[idx + 1:]))
     if "--selftest" in sys.argv:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         app = QApplication(sys.argv)  # noqa: F841 - Bild- und Schriftfunktionen brauchen die Instanz
         from .selftest import run
         sys.exit(run())
+    bridge_port = _parse_bridge_port(sys.argv[1:])
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
 
@@ -92,6 +113,8 @@ def main():
 
     win = MainWindow(defer_starter=True)
     install_crash_handler(win)
+    if bridge_port is not None:
+        win.start_live_bridge(bridge_port)
     win.show()
     app.processEvents()
 

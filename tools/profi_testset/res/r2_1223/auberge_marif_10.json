@@ -1,0 +1,1015 @@
+{
+ "font": "auberge_marif",
+ "height": 10.0,
+ "template": "auto",
+ "glyphs": {
+  "A": {
+   "engine": {
+    "winkel_med": 13.11949137369795,
+    "winkel_p20": 0.38461538461538464,
+    "deckung": 0.8982078853046594,
+    "ueberstand": 0.54,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 4.014830883272519,
+    "stiche": 155,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 3,
+    "sek": 5.698284387588501
+   },
+   "profi": {
+    "winkel_med": 7.339177033978595,
+    "winkel_p20": 0.11822660098522167,
+    "deckung": 0.9817204301075269,
+    "ueberstand": 0.38000000000000006,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 1,
+    "lagen_p95": 5.725590604342097,
+    "stiche": 247
+   }
+  },
+  "B": {
+   "engine": {
+    "winkel_med": 12.811154284095466,
+    "winkel_p20": 0.2602739726027397,
+    "deckung": 0.8772203178560299,
+    "ueberstand": 0.26,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.399828029562863,
+    "stiche": 164,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 3,
+    "sek": 2.2681829929351807
+   },
+   "profi": {
+    "winkel_med": 7.333758786329948,
+    "winkel_p20": 0.1111111111111111,
+    "deckung": 0.98504206918043,
+    "ueberstand": 0.11000000000000001,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 2,
+    "lagen_p95": 4.958398366726605,
+    "stiche": 270
+   }
+  },
+  "C": {
+   "engine": {
+    "winkel_med": 11.377792461455268,
+    "winkel_p20": 0.25252525252525254,
+    "deckung": 0.8859920459566947,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.236971389544874,
+    "stiche": 116,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 2,
+    "sek": 1.1201655864715576
+   },
+   "profi": {
+    "winkel_med": 7.138230785056368,
+    "winkel_p20": 0.11627906976744186,
+    "deckung": 0.9863013698630136,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 1,
+    "lagen_p95": 5.121416420679711,
+    "stiche": 183
+   }
+  },
+  "D": {
+   "engine": {
+    "winkel_med": 10.866045130067558,
+    "winkel_p20": 0.2109375,
+    "deckung": 0.8895959274578428,
+    "ueberstand": 0.47000000000000003,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.4162303321287526,
+    "stiche": 158,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 2,
+    "sek": 1.2712585926055908
+   },
+   "profi": {
+    "winkel_med": 6.952222591337328,
+    "winkel_p20": 0.11160714285714286,
+    "deckung": 0.9872733057588291,
+    "ueberstand": 0.010000000000000002,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 2,
+    "lagen_p95": 4.978442654481322,
+    "stiche": 238
+   }
+  },
+  "E": {
+   "engine": {
+    "winkel_med": 11.198834741209419,
+    "winkel_p20": 0.2962962962962963,
+    "deckung": 0.8649895178197065,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.664128933018678,
+    "stiche": 129,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 3,
+    "sek": 1.3764889240264893
+   },
+   "profi": {
+    "winkel_med": 6.6637985120544165,
+    "winkel_p20": 0.11797752808988764,
+    "deckung": 0.9882599580712789,
+    "ueberstand": 0.11000000000000001,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 1,
+    "lagen_p95": 5.364968892667874,
+    "stiche": 208
+   }
+  },
+  "F": {
+   "engine": {
+    "winkel_med": 11.745186991515434,
+    "winkel_p20": 0.28695652173913044,
+    "deckung": 0.8980582524271845,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.632534025146313,
+    "stiche": 138,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 7,
+    "sek": 2.246511936187744
+   },
+   "profi": {
+    "winkel_med": 8.517794145855667,
+    "winkel_p20": 0.1631578947368421,
+    "deckung": 0.9783420463032113,
+    "ueberstand": 0.030000000000000006,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 3,
+    "lagen_p95": 5.135497703793543,
+    "stiche": 223
+   }
+  },
+  "G": {
+   "engine": {
+    "winkel_med": 13.82361139147823,
+    "winkel_p20": 0.35714285714285715,
+    "deckung": 0.8770903010033445,
+    "ueberstand": 0.1,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 4.378460994338837,
+    "stiche": 199,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 5,
+    "sek": 3.369800090789795
+   },
+   "profi": {
+    "winkel_med": 6.946966347433184,
+    "winkel_p20": 0.11678832116788321,
+    "deckung": 0.991917502787068,
+    "ueberstand": 0.020000000000000004,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 2,
+    "lagen_p95": 5.519916439032841,
+    "stiche": 314
+   }
+  },
+  "H": {
+   "engine": {
+    "winkel_med": 12.096965054052097,
+    "winkel_p20": 0.31446540880503143,
+    "deckung": 0.924773413897281,
+    "ueberstand": 0.2,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 4.302968966959452,
+    "stiche": 184,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 5,
+    "sek": 3.0979607105255127
+   },
+   "profi": {
+    "winkel_med": 8.106276050167804,
+    "winkel_p20": 0.12875536480686695,
+    "deckung": 0.9776435045317221,
+    "ueberstand": 0.030000000000000006,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 3,
+    "lagen_p95": 4.975007398268295,
+    "stiche": 263
+   }
+  },
+  "I": {
+   "engine": {
+    "winkel_med": 10.219310649384646,
+    "winkel_p20": 0.19230769230769232,
+    "deckung": 0.8955470038482682,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.6636622680265725,
+    "stiche": 101,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 2,
+    "sek": 1.4763514995574951
+   },
+   "profi": {
+    "winkel_med": 7.749466661942653,
+    "winkel_p20": 0.13533834586466165,
+    "deckung": 0.9846069268829027,
+    "ueberstand": 0.36000000000000004,
+    "sichtbar_mm": 2.8214822449234775,
+    "schnitte": 0,
+    "spruenge": 0,
+    "lagen_p95": 5.454816189405361,
+    "stiche": 147
+   }
+  },
+  "J": {
+   "engine": {
+    "winkel_med": 14.099733884535844,
+    "winkel_p20": 0.3359375,
+    "deckung": 0.8812769010043041,
+    "ueberstand": 0.06000000000000001,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 4.027639689725142,
+    "stiche": 164,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 4,
+    "sek": 1.9036552906036377
+   },
+   "profi": {
+    "winkel_med": 7.486179427801981,
+    "winkel_p20": 0.13100436681222707,
+    "deckung": 0.9895982783357246,
+    "ueberstand": 0.010000000000000002,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 1,
+    "lagen_p95": 5.966261864333928,
+    "stiche": 247
+   }
+  },
+  "K": {
+   "engine": {
+    "winkel_med": 12.799090249913593,
+    "winkel_p20": 0.2986111111111111,
+    "deckung": 0.8918835192069393,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.460482904371765,
+    "stiche": 176,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 6,
+    "sek": 3.9718613624572754
+   },
+   "profi": {
+    "winkel_med": 7.950583824531103,
+    "winkel_p20": 0.12280701754385964,
+    "deckung": 0.9780049566294919,
+    "ueberstand": 0.16000000000000003,
+    "sichtbar_mm": 1.1814605166010343,
+    "schnitte": 0,
+    "spruenge": 3,
+    "lagen_p95": 5.315777926487448,
+    "stiche": 267
+   }
+  },
+  "L": {
+   "engine": {
+    "winkel_med": 16.668804519774497,
+    "winkel_p20": 0.4375,
+    "deckung": 0.864652805021577,
+    "ueberstand": 0.08000000000000002,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.556789175418651,
+    "stiche": 141,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 4,
+    "sek": 1.9955520629882812
+   },
+   "profi": {
+    "winkel_med": 6.357741810211355,
+    "winkel_p20": 0.11347517730496454,
+    "deckung": 0.9819537073362102,
+    "ueberstand": 0.27,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 2,
+    "lagen_p95": 9.51562659169096,
+    "stiche": 302
+   }
+  },
+  "M": {
+   "engine": {
+    "winkel_med": 11.766616342965735,
+    "winkel_p20": 0.3157894736842105,
+    "deckung": 0.8934929404542664,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.4131669899035537,
+    "stiche": 175,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 3,
+    "sek": 2.223646879196167
+   },
+   "profi": {
+    "winkel_med": 8.415802450811796,
+    "winkel_p20": 0.08658008658008658,
+    "deckung": 0.9861878453038674,
+    "ueberstand": 0.25,
+    "sichtbar_mm": 2.5160581968605626,
+    "schnitte": 0,
+    "spruenge": 1,
+    "lagen_p95": 4.850958147919187,
+    "stiche": 250
+   }
+  },
+  "N": {
+   "engine": {
+    "winkel_med": 12.454279381144264,
+    "winkel_p20": 0.2265625,
+    "deckung": 0.9036739734485952,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.425191870002173,
+    "stiche": 163,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 4,
+    "sek": 3.2603647708892822
+   },
+   "profi": {
+    "winkel_med": 7.563914871076722,
+    "winkel_p20": 0.08620689655172414,
+    "deckung": 0.9870330348873109,
+    "ueberstand": 0.38000000000000006,
+    "sichtbar_mm": 2.681589487296167,
+    "schnitte": 0,
+    "spruenge": 2,
+    "lagen_p95": 5.507669232982629,
+    "stiche": 260
+   }
+  },
+  "O": {
+   "engine": {
+    "winkel_med": 19.026089826071072,
+    "winkel_p20": 0.4868421052631579,
+    "deckung": 0.9092936802973978,
+    "ueberstand": 0.28,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 5.131833466227561,
+    "stiche": 189,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 4,
+    "sek": 3.3737666606903076
+   },
+   "profi": {
+    "winkel_med": 6.138950153993999,
+    "winkel_p20": 0.1326530612244898,
+    "deckung": 0.9888475836431226,
+    "ueberstand": 0.21000000000000002,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 2,
+    "lagen_p95": 11.952013723693748,
+    "stiche": 318
+   }
+  },
+  "P": {
+   "engine": {
+    "winkel_med": 12.760570623282547,
+    "winkel_p20": 0.2857142857142857,
+    "deckung": 0.8977443609022556,
+    "ueberstand": 0.16000000000000003,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.6241889214786385,
+    "stiche": 148,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 4,
+    "sek": 2.717684507369995
+   },
+   "profi": {
+    "winkel_med": 8.016370421495205,
+    "winkel_p20": 0.1323529411764706,
+    "deckung": 0.9864661654135338,
+    "ueberstand": 0.020000000000000004,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 1,
+    "lagen_p95": 5.160685239811199,
+    "stiche": 223
+   }
+  },
+  "Q": {
+   "engine": {
+    "winkel_med": 15.073025999002436,
+    "winkel_p20": 0.39344262295081966,
+    "deckung": 0.8906823184152605,
+    "ueberstand": 0.38000000000000006,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 4.268175559718899,
+    "stiche": 165,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 2,
+    "sek": 3.4299347400665283
+   },
+   "profi": {
+    "winkel_med": 7.574469077000389,
+    "winkel_p20": 0.07894736842105263,
+    "deckung": 0.9845928099779897,
+    "ueberstand": 0.38000000000000006,
+    "sichtbar_mm": 2.652173603361102,
+    "schnitte": 0,
+    "spruenge": 0,
+    "lagen_p95": 4.363846173625842,
+    "stiche": 202
+   }
+  },
+  "R": {
+   "engine": {
+    "winkel_med": 13.126758064634663,
+    "winkel_p20": 0.3888888888888889,
+    "deckung": 0.9009345794392524,
+    "ueberstand": 0.4,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.441959496633743,
+    "stiche": 174,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 5,
+    "sek": 4.390848875045776
+   },
+   "profi": {
+    "winkel_med": 7.923592870450792,
+    "winkel_p20": 0.13716814159292035,
+    "deckung": 0.9800623052959502,
+    "ueberstand": 0.13,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 1,
+    "lagen_p95": 5.308192340378789,
+    "stiche": 265
+   }
+  },
+  "S": {
+   "engine": {
+    "winkel_med": 12.58107697340425,
+    "winkel_p20": 0.25555555555555554,
+    "deckung": 0.8413530252501191,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.252540459940066,
+    "stiche": 107,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 2,
+    "sek": 2.3189117908477783
+   },
+   "profi": {
+    "winkel_med": 6.934032342124599,
+    "winkel_p20": 0.11377245508982035,
+    "deckung": 0.9885659838018104,
+    "ueberstand": 0.25,
+    "sichtbar_mm": 2.2560168490231516,
+    "schnitte": 0,
+    "spruenge": 1,
+    "lagen_p95": 5.169674471224189,
+    "stiche": 180
+   }
+  },
+  "T": {
+   "engine": {
+    "winkel_med": 11.04337509426243,
+    "winkel_p20": 0.21875,
+    "deckung": 0.8959156785243741,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.4603173448825313,
+    "stiche": 120,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 4,
+    "sek": 2.0071516036987305
+   },
+   "profi": {
+    "winkel_med": 8.18414964846736,
+    "winkel_p20": 0.1337579617834395,
+    "deckung": 0.9736495388669302,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 2,
+    "lagen_p95": 5.07940529806398,
+    "stiche": 180
+   }
+  },
+  "U": {
+   "engine": {
+    "winkel_med": 11.405187955764193,
+    "winkel_p20": 0.34285714285714286,
+    "deckung": 0.915483870967742,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.790203531952657,
+    "stiche": 172,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 3,
+    "sek": 2.216517448425293
+   },
+   "profi": {
+    "winkel_med": 7.643029883122025,
+    "winkel_p20": 0.10762331838565023,
+    "deckung": 0.98,
+    "ueberstand": 0.010000000000000002,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 2,
+    "lagen_p95": 5.322009130459803,
+    "stiche": 251
+   }
+  },
+  "V": {
+   "engine": {
+    "winkel_med": 12.465458205237478,
+    "winkel_p20": 0.35384615384615387,
+    "deckung": 0.9017825934987767,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.806336408722345,
+    "stiche": 162,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 2,
+    "sek": 1.9857943058013916
+   },
+   "profi": {
+    "winkel_med": 7.707195995820507,
+    "winkel_p20": 0.10747663551401869,
+    "deckung": 0.9867179307934288,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 2,
+    "lagen_p95": 5.173075540655084,
+    "stiche": 227
+   }
+  },
+  "W": {
+   "engine": {
+    "winkel_med": 12.011638880854356,
+    "winkel_p20": 0.3310810810810811,
+    "deckung": 0.8985933922145894,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.4167012445496896,
+    "stiche": 166,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 3,
+    "sek": 0.9558846950531006
+   },
+   "profi": {
+    "winkel_med": 8.305938430976187,
+    "winkel_p20": 0.11504424778761062,
+    "deckung": 0.9823356231599607,
+    "ueberstand": 0.14,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 3,
+    "lagen_p95": 4.9445903208830915,
+    "stiche": 246
+   }
+  },
+  "X": {
+   "engine": {
+    "winkel_med": 41.23732327715142,
+    "winkel_p20": 0.7884615384615384,
+    "deckung": 0.9200770341839191,
+    "ueberstand": 0.5300000000000001,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 5.509992795062911,
+    "stiche": 186,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 5,
+    "sek": 2.3357620239257812
+   },
+   "profi": {
+    "winkel_med": 8.08415725677555,
+    "winkel_p20": 0.13138686131386862,
+    "deckung": 0.9624458353394318,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 4,
+    "lagen_p95": 4.93992057312834,
+    "stiche": 163
+   }
+  },
+  "Y": {
+   "engine": {
+    "winkel_med": 11.491775522660365,
+    "winkel_p20": 0.31216931216931215,
+    "deckung": 0.903312226010716,
+    "ueberstand": 0.09000000000000001,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 4.173985045293943,
+    "stiche": 233,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 5,
+    "sek": 3.0461313724517822
+   },
+   "profi": {
+    "winkel_med": 7.808601126065597,
+    "winkel_p20": 0.12131147540983607,
+    "deckung": 0.9866049683390161,
+    "ueberstand": 0.020000000000000004,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 2,
+    "lagen_p95": 5.389062254681402,
+    "stiche": 339
+   }
+  },
+  "Z": {
+   "engine": {
+    "winkel_med": 11.426836585879098,
+    "winkel_p20": 0.2605633802816901,
+    "deckung": 0.8846394984326019,
+    "ueberstand": 0.2,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 4.057320599486826,
+    "stiche": 184,
+    "rest_mm2": 1.1418330074880814,
+    "stuecke": 1,
+    "saeulen_profi": 5,
+    "sek": 1.02215576171875
+   },
+   "profi": {
+    "winkel_med": 7.021193309754125,
+    "winkel_p20": 0.1306122448979592,
+    "deckung": 0.9905956112852664,
+    "ueberstand": 0.2,
+    "sichtbar_mm": 1.9971398403693552,
+    "schnitte": 0,
+    "spruenge": 0,
+    "lagen_p95": 5.493815486656341,
+    "stiche": 278
+   }
+  },
+  "0": {
+   "engine": {
+    "winkel_med": 11.103432750246139,
+    "winkel_p20": 0.27956989247311825,
+    "deckung": 0.9196648595367176,
+    "ueberstand": 0.24000000000000005,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.73630695363099,
+    "stiche": 118,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 1,
+    "sek": 1.3568544387817383
+   },
+   "profi": {
+    "winkel_med": 6.849386878981242,
+    "winkel_p20": 0.055900621118012424,
+    "deckung": 0.9911286347954658,
+    "ueberstand": 0.07,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 0,
+    "lagen_p95": 4.5730660366502,
+    "stiche": 164
+   }
+  },
+  "1": {
+   "engine": {
+    "winkel_med": 11.148402389073448,
+    "winkel_p20": 0.3191489361702128,
+    "deckung": 0.8464800678541137,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.4108576098263996,
+    "stiche": 58,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 3,
+    "sek": 0.5009164810180664
+   },
+   "profi": {
+    "winkel_med": 8.286259205098347,
+    "winkel_p20": 0.17105263157894737,
+    "deckung": 0.9770992366412213,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 1,
+    "lagen_p95": 5.129787917602351,
+    "stiche": 101
+   }
+  },
+  "2": {
+   "engine": {
+    "winkel_med": 20.205662189399625,
+    "winkel_p20": 0.5135135135135135,
+    "deckung": 0.8928571428571429,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 5.725386192043404,
+    "stiche": 151,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 2,
+    "sek": 1.6186261177062988
+   },
+   "profi": {
+    "winkel_med": 7.867228808777728,
+    "winkel_p20": 0.11428571428571428,
+    "deckung": 0.9831632653061224,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 2,
+    "lagen_p95": 5.332685132189739,
+    "stiche": 167
+   }
+  },
+  "3": {
+   "engine": {
+    "winkel_med": 15.78472547913212,
+    "winkel_p20": 0.3902439024390244,
+    "deckung": 0.8403403403403403,
+    "ueberstand": 0.020000000000000004,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.464535200837302,
+    "stiche": 103,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 3,
+    "sek": 1.6196470260620117
+   },
+   "profi": {
+    "winkel_med": 6.737265277643983,
+    "winkel_p20": 0.13157894736842105,
+    "deckung": 0.9864864864864865,
+    "ueberstand": 0.42000000000000004,
+    "sichtbar_mm": 3.305651238516143,
+    "schnitte": 0,
+    "spruenge": 0,
+    "lagen_p95": 5.307577142496372,
+    "stiche": 183
+   }
+  },
+  "4": {
+   "engine": {
+    "winkel_med": 13.11774777725723,
+    "winkel_p20": 0.391304347826087,
+    "deckung": 0.9072433559145389,
+    "ueberstand": 1.09,
+    "sichtbar_mm": 9.211797220227085,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 5.448849052440487,
+    "stiche": 155,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 6,
+    "sek": 2.9500951766967773
+   },
+   "profi": {
+    "winkel_med": 8.85898604343744,
+    "winkel_p20": 0.1796875,
+    "deckung": 0.9702970297029703,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 3,
+    "lagen_p95": 5.160292581882567,
+    "stiche": 166
+   }
+  },
+  "5": {
+   "engine": {
+    "winkel_med": 15.647416088436728,
+    "winkel_p20": 0.3974358974358974,
+    "deckung": 0.844206974128234,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.4707298714914074,
+    "stiche": 94,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 4,
+    "sek": 1.1869137287139893
+   },
+   "profi": {
+    "winkel_med": 7.613073587612488,
+    "winkel_p20": 0.14285714285714285,
+    "deckung": 0.9763779527559056,
+    "ueberstand": 0.36000000000000004,
+    "sichtbar_mm": 2.713907869992187,
+    "schnitte": 0,
+    "spruenge": 1,
+    "lagen_p95": 5.524184069738063,
+    "stiche": 167
+   }
+  },
+  "6": {
+   "engine": {
+    "winkel_med": 20.112402191785797,
+    "winkel_p20": 0.5137614678899083,
+    "deckung": 0.8971014492753623,
+    "ueberstand": 0.26,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 5.084628175976039,
+    "stiche": 159,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 2,
+    "sek": 1.731724500656128
+   },
+   "profi": {
+    "winkel_med": 8.036139712055085,
+    "winkel_p20": 0.10778443113772455,
+    "deckung": 0.9884057971014493,
+    "ueberstand": 0.29000000000000004,
+    "sichtbar_mm": 1.690406137873601,
+    "schnitte": 0,
+    "spruenge": 2,
+    "lagen_p95": 5.371845936114198,
+    "stiche": 188
+   }
+  },
+  "7": {
+   "engine": {
+    "winkel_med": 14.141007572077946,
+    "winkel_p20": 0.4444444444444444,
+    "deckung": 0.8927789934354485,
+    "ueberstand": 0.04000000000000001,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 4.79980198489865,
+    "stiche": 87,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 3,
+    "sek": 1.036412000656128
+   },
+   "profi": {
+    "winkel_med": 8.279290384647464,
+    "winkel_p20": 0.16279069767441862,
+    "deckung": 0.9671772428884027,
+    "ueberstand": 0.0,
+    "sichtbar_mm": 0.0,
+    "schnitte": 0,
+    "spruenge": 2,
+    "lagen_p95": 5.149186946158821,
+    "stiche": 110
+   }
+  },
+  "8": {
+   "engine": {
+    "winkel_med": 10.54395410825531,
+    "winkel_p20": 0.23809523809523808,
+    "deckung": 0.8916500994035785,
+    "ueberstand": 0.28,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 3.8029107621209475,
+    "stiche": 127,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 2,
+    "sek": 1.5777571201324463
+   },
+   "profi": {
+    "winkel_med": 7.235448675385919,
+    "winkel_p20": 0.11797752808988764,
+    "deckung": 0.9920477137176938,
+    "ueberstand": 0.44000000000000006,
+    "sichtbar_mm": 1.6338199114361862,
+    "schnitte": 0,
+    "spruenge": 0,
+    "lagen_p95": 5.314096583501645,
+    "stiche": 184
+   }
+  },
+  "9": {
+   "engine": {
+    "winkel_med": 20.54149809003379,
+    "winkel_p20": 0.5172413793103449,
+    "deckung": 0.8863636363636364,
+    "ueberstand": 0.17000000000000004,
+    "sichtbar_mm": 0.0,
+    "schnitte": 1,
+    "spruenge": 0,
+    "lagen_p95": 5.007142962371156,
+    "stiche": 155,
+    "rest_mm2": 0.0,
+    "stuecke": 1,
+    "saeulen_profi": 2,
+    "sek": 1.5705018043518066
+   },
+   "profi": {
+    "winkel_med": 7.425596106685612,
+    "winkel_p20": 0.11627906976744186,
+    "deckung": 0.9893617021276596,
+    "ueberstand": 0.33000000000000007,
+    "sichtbar_mm": 1.8520646107637184,
+    "schnitte": 0,
+    "spruenge": 1,
+    "lagen_p95": 5.2832375505002895,
+    "stiche": 188
+   }
+  }
+ }
+}

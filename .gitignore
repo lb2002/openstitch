@@ -49,3 +49,13 @@ dist/
 # Cloudflare-Worker der Website
 cloudflare/node_modules/
 cloudflare/.wrangler/
+
+# Linus' Melco-Daten vom USB-Stick (proprietaer, nicht committen)
+data/linus_usb/
+data/usb_backup_*/
+data/linus_usb_auswertung/
+
+# privat: Leas Motiv, Kundenaufträge, Arbeitsordner
+exports/lea_pullover/
+_claude_tmp/
+backups/
