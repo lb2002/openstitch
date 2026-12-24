@@ -364,6 +364,63 @@ def _inkstitch_helper(el, tag: str) -> bool:
     return False
 
 
+def _inkstitch_attr(el, name: str, default=None):
+    return next((v for k, v in el.attrib.items() if k.endswith("}" + name) or k == name), default)
+
+
+_SVG_MAX_RIPPLE_POINTS = 2_000_000
+
+
+def _inkstitch_ripple_lines(el, subs, max_lines: int = 200, budget=None):
+    """Ink/Stitch-Ripple mit zwei Schienen: line_count Zwischenlinien, Abstand nach `exponent`
+    (1 = gleichmässig), `flip` beginnt an der anderen Schiene. Liefert eine durchgehende Linie
+    (Zickzack von Linie zu Linie) oder None."""
+    def length(pts):
+        return sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+
+    def resample(pts, n):
+        L = length(pts)
+        if L <= 1e-9:
+            return None
+        out, acc, j = [], 0.0, 0
+        segs = [math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+        for k in range(n):
+            s = L * k / (n - 1)
+            while j < len(segs) - 1 and acc + segs[j] < s:
+                acc += segs[j]
+                j += 1
+            t = 0.0 if segs[j] <= 1e-12 else min(1.0, max(0.0, (s - acc) / segs[j]))
+            p0, p1 = pts[j], pts[j + 1]
+            out.append((p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t))
+        return out
+    a, b = (list(p) for p, _ in sorted(subs, key=lambda s: -length(s[0]))[:2])
+    if len(a) < 2 or len(b) < 2:
+        return None
+    if math.dist(a[0], b[0]) + math.dist(a[-1], b[-1]) > math.dist(a[0], b[-1]) + math.dist(a[-1], b[0]):
+        b = list(reversed(b))
+    try:
+        count = max(2, min(max_lines, int(float(_inkstitch_attr(el, "line_count", "10")))))
+        expo = float(_inkstitch_attr(el, "exponent", "1") or 1) or 1.0
+    except ValueError:
+        count, expo = 10, 1.0
+    if str(_inkstitch_attr(el, "flip", "")).lower() == "true":
+        a, b = b, a
+    n = max(8, min(400, int(max(length(a), length(b)) / 0.5) + 2))
+    if budget is not None:  # Gesamtbudget gegen absichtlich aufgeblähte Dateien
+        budget[0] -= count * n
+        if budget[0] < 0:
+            raise ValueError("SVG ist zu komplex (zu viele Ripple-Linien).")
+    ra, rb = resample(a, n), resample(b, n)
+    if ra is None or rb is None:
+        return None
+    path = []
+    for k in range(count):
+        t = (k / (count - 1)) ** expo
+        line = [(pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t) for pa, pb in zip(ra, rb)]
+        path.extend(line if k % 2 == 0 else list(reversed(line)))
+    return path
+
+
 def _inkstitch_satin_area(el, subs):
     """Ink/Stitch beschreibt eine Satinsäule als Kontur mit zwei Schienen (Teilpfade) plus
     optionalen Sprossen (inkstitch:satin_column="true"). Als dünne Kontur gelesen würde daraus
@@ -592,6 +649,7 @@ def import_svg(
 
     # Budget gegen „Billion Laughs“-SVGs: verschachtelte <use> können sich exponentiell vervielfachen
     visited = [0]
+    ripple_budget = [_SVG_MAX_RIPPLE_POINTS]  # alle Ripple-Linien der Datei zusammen
 
     def walk(el, ctm, inherited, opacity, active, as_group=False):
         tag = _local(el.tag)
@@ -637,6 +695,13 @@ def import_svg(
             st2["fill"], st2["stroke"], st2["fill-opacity"] = style.get("stroke", "black"), "none", style.get("stroke-opacity", "1")
             emit([(p, True) for p, _ in subs], True, m, st2, opacity)
             return
+        elif method == "ripple_stitch" and len(subs) >= 2:
+            # Ripple zwischen zwei Schienen (wie eine Satinsäule gezeichnet): Ink/Stitch legt
+            # line_count Linien zwischen die Schienen und stickt sie im Zickzack am Stück
+            lines = _inkstitch_ripple_lines(el, subs, budget=ripple_budget)
+            if lines:
+                emit([(lines, False)], False, m, dict(style, **{"-os-mode": "ripple"}), opacity)
+                return
         # Wie Ink/Stitch: Satinsäule nur bei einer Kontur ohne Füllung (gefüllte Formen bleiben Flächen)
         is_stroke = (style.get("fill", "black").strip().lower() == "none"
                      and style.get("stroke", "none").strip().lower() not in ("none", ""))
@@ -683,6 +748,11 @@ def import_svg(
             th = nearest_thread(stroke_rgb)
             mm_lines = [to_mm(l) for l in lines]
             w_mm = sw * scale
+            if mode == "ripple":  # Ripple: einfacher Steppstich, Linie an Linie
+                geom = mm_lines[0] if len(mm_lines) == 1 else MultiLineString(mm_lines)
+                if geom.length > 0.8:
+                    d.objects.append(RunObject(th, name="SVG-Ripple", geom=geom, repeats=0, stitch_len=2.0))
+                continue
             if mode == "manual":  # Ink/Stitch-Handstich: jeder Knoten ist ein Einstich
                 runs = [list(l.coords) for l in mm_lines if len(l.coords) >= 2]
                 if runs:

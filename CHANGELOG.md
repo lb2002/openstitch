@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.5.1
+
+### SVG import
+- **Ink/Stitch ripple stitch between two rails** is now taken over: the lines between the rails are laid out as Ink/Stitch does (line count, spacing exponent, flip) and stitched in one go. The two Ink/Stitch sample motifs that were at 28 % (peacock, heart) now reach 88 % and 84 % of Ink/Stitch's stitched area, so all 11 sample motifs are at 84–100 %.
+
 ## v0.5.0
 
 Engine work towards industry standard, measured on an audit bench of 47 designs and against 14

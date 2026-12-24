@@ -119,3 +119,22 @@ def test_svg_import_inkstitch_satin_column_and_manual_stitch(tmp_path):
     man = [o for o in d.objects if isinstance(o, StitchesObject)]
     assert len(sat) == 1 and abs(sat[0].geom.area - 40 * 6) < 5
     assert len(man) == 1 and len(man[0].stitch_runs[0]) == 4
+
+
+def test_svg_import_inkstitch_ripple_between_rails(tmp_path):
+    from openstitch.core.design import RunObject
+    from openstitch.engine.pro_tools import import_svg
+    svg = tmp_path / "rip.svg"
+    svg.write_text('''<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkstitch="http://inkstitch.org/namespace"
+      width="60mm" height="60mm" viewBox="0 0 60 60">
+      <path d="M10 10 L50 10 M10 30 L50 30" fill="none" stroke="#080" stroke-width="0.26"
+            inkstitch:stroke_method="ripple_stitch" inkstitch:line_count="11"/>
+    </svg>''', encoding="utf-8")
+    d = import_svg(str(svg), target_width_mm=None)
+    runs = [o for o in d.objects if isinstance(o, RunObject)]
+    assert len(runs) == 1
+    plan = d.build_plan()
+    ys = sorted({round(s.y) for b in plan.blocks for s in b.stitches})
+    # 11 Linien von y=10 bis y=30 im Abstand 2 mm, als ein Zug ohne Sprung
+    assert len([y for y in ys if -11 <= y <= 11]) >= 10
+    assert plan.trim_count <= 1
