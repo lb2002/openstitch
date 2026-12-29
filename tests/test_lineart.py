@@ -138,3 +138,33 @@ def test_svg_import_inkstitch_ripple_between_rails(tmp_path):
     # 11 Linien von y=10 bis y=30 im Abstand 2 mm, als ein Zug ohne Sprung
     assert len([y for y in ys if -11 <= y <= 11]) >= 10
     assert plan.trim_count <= 1
+
+
+def test_svg_import_inkstitch_fill_params_guides_and_ignore(tmp_path):
+    from openstitch.core.design import FillObject
+    from openstitch.engine.pro_tools import import_svg
+    svg = tmp_path / "ink.svg"
+    svg.write_text('''<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkstitch="http://inkstitch.org/namespace"
+      xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink"
+      width="100mm" height="100mm" viewBox="0 0 100 100">
+      <rect id="a" x="5" y="5" width="20" height="20" fill="#f00" inkstitch:angle="30"
+            inkstitch:row_spacing_mm="2.1" inkstitch:fill_underlay="False"/>
+      <g>
+        <rect id="b" x="40" y="5" width="20" height="20" fill="#00f" inkstitch:fill_method="2"/>
+        <path d="M40 30 L60 50" fill="none" stroke="#000" style="marker-start:url(#inkstitch-guide-line-marker)"/>
+      </g>
+      <rect id="c" x="70" y="5" width="20" height="20" fill="#0f0" inkstitch:angle="0"/>
+      <g><path inkscape:connection-start="#u1" inkscape:connection-end="#c" d="M0 0 L1 1" fill="none" stroke="#000"/>
+         <use id="u1" xlink:href="#inkstitch_ignore_object"/></g>
+      <path d="M10 60 L90 60 L90 90 L10 90 Z" fill="none" stroke="#080" inkstitch:stroke_method="ripple_stitch"
+            inkstitch:line_count="5"/>
+    </svg>''', encoding="utf-8")
+    d = import_svg(str(svg), target_width_mm=None)
+    fills = [o for o in d.objects if isinstance(o, FillObject)]
+    # rect c ist ignoriert, die Führungslinie wird nicht gestickt
+    assert len(fills) == 3 and len(d.objects) == 3
+    a, b, rip = fills
+    assert a.angle == -30.0 and a.spacing == 2.1 and not a.underlay and not a.knockout
+    assert b.angle == 45.0  # Richtung der Führungslinie
+    assert rip.pattern == "kontur" and 2.5 <= rip.spacing <= 3.0  # 15 mm Tiefe / 5 Ringe
+    d.build_plan()

@@ -357,6 +357,10 @@ def _inkstitch_helper(el, tag: str) -> bool:
     for k in el.attrib:
         if k.endswith("connection-start") or k.endswith("connection-end"):
             return True
+    # Führungslinien (geführte Füllung, Ripple) und Musterlinien: Hilfslinien, kein Stich –
+    # ausser die Linie trägt selbst eine Stichart (Satinsäule mit Marker stickt Ink/Stitch trotzdem)
+    if _is_inkstitch_guide(el):
+        return True
     if tag == "g":
         for ch in list(el)[:64]:
             if _local(ch.tag) == "use" and (ch.get("href") or ch.get(_XLINK_HREF) or "").strip() == "#inkstitch_ignore_layer":
@@ -364,11 +368,104 @@ def _inkstitch_helper(el, tag: str) -> bool:
     return False
 
 
+_INKSTITCH_NS = "{http://inkstitch.org/namespace}"
+
+
+def _is_inkstitch_guide(el) -> bool:
+    st = (el.get("style") or "") + (el.get("marker-start") or "")
+    if "inkstitch-guide-line-marker" not in st and "inkstitch-pattern-marker" not in st:
+        return False
+    for k, v in el.attrib.items():
+        n = k.rsplit("}", 1)[-1]
+        if (n == "satin_column" and str(v).lower() == "true") or n == "stroke_method":
+            return False
+    return True
+
+
+def _inkstitch_ignored_ids(root, ids) -> set:
+    """Ids der Objekte mit dem Ink/Stitch-Befehl „Objekt ignorieren“ (Verbindungslinie vom
+    Befehlssymbol #inkstitch_ignore_object zum Objekt)."""
+    out = set()
+    for el in root.iter():
+        if not isinstance(el.tag, str):
+            continue
+        a = b = None
+        for k, v in el.attrib.items():
+            if k.endswith("connection-start"):
+                a = v.strip().lstrip("#")
+            elif k.endswith("connection-end"):
+                b = v.strip().lstrip("#")
+        if not a or not b:
+            continue
+        for sym, obj in ((a, b), (b, a)):
+            u = ids.get(sym)
+            if u is not None and (u.get("href") or u.get(_XLINK_HREF) or "").strip() == "#inkstitch_ignore_object":
+                out.add(obj)
+        if len(out) > 10000:
+            break
+    return out
+
+
+def _inkstitch_guide_angle(group, m):
+    """Richtung (Grad, wie FillObject.angle) der ersten Ink/Stitch-Führungslinie direkt in der
+    Gruppe, oder None. Die Linie selbst wird nicht gestickt (siehe _inkstitch_helper)."""
+    for ch in list(group)[:256]:
+        if not _is_inkstitch_guide(ch):
+            continue
+        try:
+            subs, _ = _shape_subpaths(_local(ch.tag), ch)
+        except Exception:
+            return None
+        pts = [p for sp, _ in subs for p in sp]
+        if len(pts) < 2:
+            return None
+        mm = _mat_mul(m, _parse_transform(ch.get("transform")))
+        (x0, y0), (x1, y1) = _apply_mat(mm, [pts[0], pts[-1]])
+        if math.hypot(x1 - x0, y1 - y0) < 1e-6:
+            return None
+        return round((math.degrees(math.atan2(y1 - y0, x1 - x0)) + 90) % 180 - 90, 1)
+    return None
+
+
+def _inkstitch_hints(el) -> dict:
+    """Parameter, die ein Digitizer in Ink/Stitch an ein Element gehängt hat (Füllwinkel,
+    Konturfüllung, Reihenabstand). Leer, wenn das Element keine Ink/Stitch-Angaben trägt."""
+    attrs = {k[len(_INKSTITCH_NS):]: v for k, v in el.attrib.items() if k.startswith(_INKSTITCH_NS)}
+    if not attrs:
+        return {}
+    h = {"inkstitch": True}
+    try:
+        # Ink/Stitch: Winkel gegen den Uhrzeigersinn auf dem Bildschirm (y nach unten)
+        h["angle"] = round(-float(attrs.get("angle", "0") or 0), 1)
+    except ValueError:
+        h["angle"] = 0.0
+    if str(attrs.get("fill_underlay", "")).lower() == "false":
+        h["no_underlay"] = True
+    fm = {"0": "auto_fill", "1": "contour_fill", "2": "guided_fill", "3": "legacy_fill"}.get(
+        str(attrs.get("fill_method", "")).strip(), attrs.get("fill_method"))
+    h["method"] = fm
+    if fm == "contour_fill":
+        h["contour"] = True
+    try:
+        if attrs.get("row_spacing_mm"):
+            h["row_spacing"] = float(attrs["row_spacing_mm"])
+    except ValueError:
+        pass
+    return h
+
+
 def _inkstitch_attr(el, name: str, default=None):
     return next((v for k, v in el.attrib.items() if k.endswith("}" + name) or k == name), default)
 
 
 _SVG_MAX_RIPPLE_POINTS = 2_000_000
+
+
+def _ripple_ring_count(el) -> int:
+    try:
+        return max(2, min(200, int(float(_inkstitch_attr(el, "line_count", 10) or 10))))
+    except ValueError:
+        return 10
 
 
 def _inkstitch_ripple_lines(el, subs, max_lines: int = 200, budget=None):
@@ -607,6 +704,7 @@ def import_svg(
     root = tree.getroot()
     ids = {el.get("id"): el for el in root.iter() if isinstance(el.tag, str) and el.get("id")}
     gradients = _svg_gradients(root)
+    ignored = _inkstitch_ignored_ids(root, ids)
     raw_items = []  # (fill_rgb, fill_geom, stroke_rgb, [LineString], stroke_w, cap, join) in Dokumentreihenfolge
 
     def emit(subs, fillable, m, style, opacity):
@@ -645,7 +743,8 @@ def import_svg(
             return
         raw_items.append((fill_rgb, fill_geom, stroke_rgb if lines else None, lines, sw,
                           _CAPS.get(style.get("stroke-linecap", "butt"), 2),
-                          _JOINS.get(style.get("stroke-linejoin", "miter"), 2), style.get("-os-mode", "")))
+                          _JOINS.get(style.get("stroke-linejoin", "miter"), 2), style.get("-os-mode", ""),
+                          style.get("-os-hints") or {}))
 
     # Budget gegen „Billion Laughs“-SVGs: verschachtelte <use> können sich exponentiell vervielfachen
     visited = [0]
@@ -658,7 +757,7 @@ def import_svg(
         visited[0] += 1
         if visited[0] > _SVG_MAX_ELEMENTS:
             raise ValueError("SVG ist zu komplex (zu viele verschachtelte Elemente / <use>-Kopien).")
-        if _inkstitch_helper(el, tag):
+        if _inkstitch_helper(el, tag) or (el.get("id") and el.get("id") in ignored):
             return
         st = _svg_style(el)
         if st.get("display", "").lower() == "none":
@@ -680,12 +779,20 @@ def import_svg(
         if el is not root and tag == "svg":  # verschachteltes <svg>: nur x/y-Versatz
             m = _mat_mul(m, (1.0, 0.0, 0.0, 1.0, _svg_len(el.get("x")), _svg_len(el.get("y"))))
         if tag in ("svg", "g", "a", "switch", "symbol"):
+            ga = _inkstitch_guide_angle(el, m)
+            if ga is not None:  # geführte Füllung: Reihen folgen grob der Führungslinie der Gruppe
+                style = dict(style, **{"-os-guide": ga})
             for ch in el:
                 walk(ch, m, style, opacity, active)
             return
         if style.get("visibility", "visible").lower() in ("hidden", "collapse") or opacity <= 0:
             return
         subs, fillable = _shape_subpaths(tag, el)
+        hints = _inkstitch_hints(el)
+        if hints and "-os-guide" in style and hints.get("method") == "guided_fill":
+            hints["angle"] = style["-os-guide"]
+        if hints and style.get("fill", "black").strip().lower() != "none":
+            style = dict(style, **{"-os-hints": hints})
         method = next((v for k, v in el.attrib.items() if k.endswith("}stroke_method")), "")
         if method == "manual_stitch":
             style = dict(style, **{"-os-mode": "manual"})
@@ -693,6 +800,9 @@ def import_svg(
             # Ripple aus geschlossener Kontur: Ink/Stitch füllt die Fläche mit Wellenlinien
             st2 = dict(style)
             st2["fill"], st2["stroke"], st2["fill-opacity"] = style.get("stroke", "black"), "none", style.get("stroke-opacity", "1")
+            # Ringe nach innen = Konturfüllung, so viele Ringe wie Ink/Stitch-Linien
+            st2["-os-hints"] = dict(hints, inkstitch=True, contour=True,
+                                    rings=_ripple_ring_count(el))
             emit([(p, True) for p, _ in subs], True, m, st2, opacity)
             return
         elif method == "ripple_stitch" and len(subs) >= 2:
@@ -707,7 +817,7 @@ def import_svg(
                      and style.get("stroke", "none").strip().lower() not in ("none", ""))
         rails = _inkstitch_satin_area(el, subs) if is_stroke else None
         if rails is not None:  # Ink/Stitch-Satinsäule: Fläche zwischen den zwei Schienen als Satin
-            st2 = dict(style)
+            st2 = {k: v for k, v in style.items() if k != "-os-hints"}
             st2["fill"], st2["stroke"], st2["fill-opacity"] = style.get("stroke", "black"), "none", style.get("stroke-opacity", "1")
             emit([(rails, True)], True, m, st2, opacity)
             return
@@ -734,10 +844,26 @@ def import_svg(
         return affinity.scale(affinity.translate(geom, -cx, -cy), xfact=scale, yfact=scale, origin=(0, 0))
 
     d = Design(name="SVG_Import", fabric=fabric_by_id(fabric).id)
-    for fill_rgb, fill_geom, stroke_rgb, lines, sw, cap, join, mode in raw_items:
+    for fill_rgb, fill_geom, stroke_rgb, lines, sw, cap, join, mode, hints in raw_items:
         if fill_rgb is not None:  # SVG malt erst die Füllung, dann die Kontur
             th = nearest_thread(fill_rgb)
             for pg in polygons_of(clean(to_mm(fill_geom), 0.2)):
+                if hints.get("inkstitch"):
+                    # In Ink/Stitch digitalisiert: Fläche bleibt Fläche, mit Winkel und Muster des Digitizers
+                    fo = FillObject(th, name="SVG-Fläche", geom=pg, angle=hints.get("angle", 0.0))
+                    if hints.get("contour"):
+                        fo.pattern = "kontur"
+                    if hints.get("rings"):  # Ripple: Ringabstand aus Linienzahl und Formtiefe
+                        from shapely.ops import polylabel
+                        depth = pg.exterior.distance(polylabel(pg, tolerance=0.2))
+                        fo.spacing = max(0.4, min(3.0, round(depth / hints["rings"], 2)))
+                    if hints.get("row_spacing"):
+                        fo.spacing = max(0.25, min(3.0, hints["row_spacing"]))
+                    if hints.get("no_underlay"):
+                        fo.underlay = False
+                    fo.knockout = False  # Überlappungen hat der Digitizer geplant (z. B. Farbverlauf aus lichten Reihen)
+                    d.objects.append(fo)
+                    continue
                 typ, maxw = _fast_stroke_width(pg)
                 if maxw <= 6.2 and pg.area < 450.0:
                     d.objects.append(SatinObject(th, name="SVG-Satin", geom=pg))
