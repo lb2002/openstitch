@@ -220,6 +220,31 @@ def _travel(poly: Polygon, prepared, rings, a: Pt, b: Pt, stitch_len: float) -> 
     return adaptive_run(path, max_len=min(stitch_len, 3.5), tol=0.1)[1:]
 
 
+_INNER_CACHE: dict = {}
+
+
+def _inner_parts(poly, inset: float):
+    """Je Form einmal: eingerückte Teile mit vorbereiteter Prüffläche und vereinfachten Kanten.
+    inner_path wird pro Objekt oft für dieselbe Form gerufen (jeder Übergang zwischen Abschnitten)."""
+    import shapely
+    key = (id(poly), inset)
+    hit = _INNER_CACHE.get(key)
+    if hit is not None and hit[0] is poly:
+        return hit[1]
+    area = poly.buffer(-inset, join_style=2)
+    if area.is_empty:
+        area = poly
+    parts = []
+    for pg in polygons_of(area):
+        ok = pg.buffer(0.02)
+        shapely.prepare(ok)
+        parts.append((pg, ok, pg.simplify(0.12, preserve_topology=True), pg.simplify(0.3, preserve_topology=True)))
+    if len(_INNER_CACHE) > 64:
+        _INNER_CACHE.clear()
+    _INNER_CACHE[key] = (poly, parts)
+    return parts
+
+
 def inner_path(poly: Polygon, a: Pt, b: Pt, stitch_len: float, inset: float = 0.2,
                max_len: float = 30.0) -> list[Pt] | None:
     """Kürzester Weg von a nach b durch das Innere der Form (Sichtbarkeitsgraph).
@@ -235,24 +260,23 @@ def inner_path(poly: Polygon, a: Pt, b: Pt, stitch_len: float, inset: float = 0.
 
     if dist(a, b) < 0.01:
         return []
-    area = poly.buffer(-inset, join_style=2)
-    if area.is_empty:
-        area = poly
+    parts = _inner_parts(poly, inset)
     pa, pb = Point(a), Point(b)
-    part_a = min(polygons_of(area), key=lambda p: p.distance(pa), default=None)
-    part_b = min(polygons_of(area), key=lambda p: p.distance(pb), default=None)
-    if part_a is None or part_a is not part_b:
+    ia = min(range(len(parts)), key=lambda k: parts[k][0].distance(pa), default=None)
+    ib = min(range(len(parts)), key=lambda k: parts[k][0].distance(pb), default=None)
+    if ia is None or ia != ib:
         return None
+    part_a, ok_area, simp_fine, simp_coarse = parts[ia]
     if part_a.distance(pa) > 1.2 or part_a.distance(pb) > 1.2:
         return None
     a2 = a if part_a.contains(pa) else tuple(nearest_points(part_a, pa)[0].coords[0])
     b2 = b if part_a.contains(pb) else tuple(nearest_points(part_a, pb)[0].coords[0])
-    simp = part_a.simplify(0.12, preserve_topology=True)
+    simp = simp_fine
     nodes: list[Pt] = [a2, b2]
     for ring in [simp.exterior, *simp.interiors]:
         nodes.extend(tuple(c) for c in list(ring.coords)[:-1])
     if len(nodes) > 400:
-        simp = part_a.simplify(0.3, preserve_topology=True)
+        simp = simp_coarse
         nodes = [a2, b2]
         for ring in [simp.exterior, *simp.interiors]:
             nodes.extend(tuple(c) for c in list(ring.coords)[:-1])
@@ -260,8 +284,6 @@ def inner_path(poly: Polygon, a: Pt, b: Pt, stitch_len: float, inset: float = 0.
             return None
     import numpy as np
     import shapely
-    ok_area = part_a.buffer(0.02)
-    shapely.prepare(ok_area)
     if ok_area.contains(LineString([a2, b2])):
         return resample_path([a, a2, b2, b], stitch_len)[1:]
     arr = np.asarray(nodes, float)
@@ -286,7 +308,8 @@ def inner_path(poly: Polygon, a: Pt, b: Pt, stitch_len: float, inset: float = 0.
         if i == 1 or c > max_len:
             break
         d = np.hypot(arr[:, 0] - arr[i, 0], arr[:, 1] - arr[i, 1])
-        cand = np.nonzero((~seen) & (c + d < costs))[0]
+        # nur Kanten, über die der Weg noch unter max_len bleiben kann (Luftlinie als Untergrenze)
+        cand = np.nonzero((~seen) & (c + d < costs) & (c + d + h <= max_len + 1e-9))[0]
         if len(cand) == 0:
             continue
         # alle Kandidaten auf einmal prüfen (vektorisiert, vorbereitete Geometrie)

@@ -12,6 +12,8 @@ Measured on all 36 Ink/Stitch sample motifs (before 12).
 
 ### Speed
 - Line art cleanup only compares neighbouring lines: the Ink/Stitch butterfly sample goes from 275 s to 8 s, with the same stitched area.
+- Hidden travel inside fills: the shortest-path search stops early on routes that cannot stay short, and each shape is prepared once. Large fill motifs are 1.4–2.4 times faster (Ink/Stitch cat 29 s → 12 s, poppy 32 s → 23 s).
+- Fix: hidden travel inside shapes that consist of several parts was always rejected.
 
 ## v0.5.1
 
