@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.5.2
+
+Measured on all 36 Ink/Stitch sample motifs (before 12).
+
+### SVG import
+- **Ink/Stitch fill settings are taken over**: fill angle, row spacing (up to 3 mm, e.g. for colour blends made of sparse rows), underlay on/off and contour fill. Fills digitised in Ink/Stitch stay fills, and overlaps the digitiser planned are no longer knocked out.
+- **Guided fill**: rows follow the direction of the guide line; the guide line itself is no longer stitched.
+- **"Ignore object" command** from Ink/Stitch is respected; old files with numeric fill methods are read correctly.
+- **Closed ripple shapes** become rings with the number of lines set in Ink/Stitch, instead of a dense fill (ripple lady: 26 900 → 14 500 stitches, Ink/Stitch 12 600).
+
+### Speed
+- Line art cleanup only compares neighbouring lines: the Ink/Stitch butterfly sample goes from 275 s to 8 s, with the same stitched area.
+
 ## v0.5.1
 
 ### SVG import
