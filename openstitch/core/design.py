@@ -402,7 +402,7 @@ class SatinObject(EmbObject):
     kind: str = "satin"
     EXTRA_FIELDS = ("glyph",)
 
-    PARAMS = (("spacing", "Dichte (mm)", float, 0.2, 1.2, 0.05),
+    PARAMS = (("spacing", "Dichte (mm)", float, 0.2, 3.0, 0.05),
               ("pull_comp", "Zugkompensation (mm)", float, 0.0, 0.8, 0.05),
               ("pull_pct", "Zugausgleich (% Breite je Seite)", float, 0.0, 30.0, 1.0),
               ("max_stitch", "Max. Stich / Split (mm)", float, 4.0, 12.0, 0.5),
@@ -484,7 +484,11 @@ class RunObject(EmbObject):
     # Redwork (wie Ink/Stitch, Hatch, Wilcom): jede Linie genau zweimal, hin und zurück. Gleich
     # dicke Linien ohne Sprünge im Netz, Anfang = Ende, Vernähstiche liegen unter dem Rückweg.
     redwork: int = 0
+    # Richtung wie gezeichnet (Ink/Stitch-Dateien: der Digitizer hat Anfang und Ende so gelegt,
+    # dass die Objekte ohne Sprung aneinander anschliessen)
+    keep_direction: bool = False
     kind: str = "run"
+    EXTRA_FIELDS = ("keep_direction",)
 
     PARAMS = (("stitch_len", "Stichlänge (mm)", float, 1.0, 6.0, 0.1),
               ("repeats", "Wiederholungen (0=einfach, 1=dreifach)", int, 0, 3, 1),
@@ -493,6 +497,12 @@ class RunObject(EmbObject):
     def local_geom(self):
         return self.geom
 
+    def to_dict(self) -> dict:
+        d = super().to_dict()
+        if self.keep_direction:
+            d["keep_direction"] = True
+        return d
+
     def runs(self, start=None):
         g = self.world_geom()
         out = []
@@ -500,6 +510,16 @@ class RunObject(EmbObject):
         if not lines:
             for p in polygons_of(g):
                 lines.append(LineString(p.exterior.coords))
+        if self.keep_direction and not self.redwork:
+            if len(lines) > 1:
+                chain = _doc_order_chain(lines, max_gap=3.0)
+                if chain is not None:
+                    lines = [LineString(chain)]
+            for l in lines:  # Reihenfolge und Richtung wie gezeichnet
+                coords = list(l.coords)
+                out.append(bean_stitch(coords, self.stitch_len, self.repeats) if self.repeats else
+                           running_stitch(coords, self.stitch_len))
+            return out
         if len(lines) > 1 and not self.redwork:
             chain = _doc_order_chain(lines, max_gap=3.0)
             if chain is not None:  # eine Kette in Zeichenreihenfolge (z. B. Dornenrand aus vielen Stücken)

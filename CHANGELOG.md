@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.5.5
+
+### Ink/Stitch import: settings as the digitizer set them
+- Satin columns keep the zigzag spacing, pull compensation (fixed amount and percent per side) and underlay chosen in the Ink/Stitch dialog. They stay satin columns even when they are wider than our own satin limit. Crane sample: the feathers are now as wide as in Ink/Stitch (4.0 vs 4.1 mm stitch length).
+- Running stitches use the stitch length, number of passes and bean stitch repeats set in Ink/Stitch, instead of always a triple stitch. They also run in the drawn direction, because the digitizer placed start and end so the objects join without jumps. Crane: thread 48 → 42.6 m (Ink/Stitch 43.3 m), jumps 48 → 9 (Ink/Stitch 2).
+- Ripple stitch uses the set stitch length, and the computed ripple lines are simplified with a 0.1 mm tolerance as Ink/Stitch does. Before, every computed point became a needle penetration (0.8 mm stitches). Heart sample: 14,100 → 6,500 stitches (Ink/Stitch 5,400), iris 13,700 → 8,600 (8,500).
+
+### Fixed
+- Security: choosing the nearest satin guide for a ripple now counts against the import budget, so a crafted SVG with huge guides cannot keep the import busy.
+
+### Checked
+- All 36 Ink/Stitch samples: stitch count, jumps and thread are closer to Ink/Stitch or unchanged. Where they differ, it is because we add underlay to satins that have no underlay settings at all.
+
 ## v0.5.4
 
 ### Ink/Stitch import
