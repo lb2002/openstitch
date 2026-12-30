@@ -247,6 +247,48 @@ def test_svg_import_inkstitch_running_and_satin_settings(tmp_path):
     d.build_plan()
 
 
+def test_svg_import_inkstitch_e_stitch(tmp_path):
+    """Ink/Stitch-E-Stich: je Abstand erste Schiene -> zweite Schiene -> zurück, kein dichter Satin."""
+    from openstitch.core.design import SatinObject, StitchesObject
+    from openstitch.engine.pro_tools import import_svg
+    svg = tmp_path / "e.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkstitch="http://inkstitch.org/namespace" '
+        'width="100mm" height="100mm" viewBox="0 0 100 100">'
+        '<path d="M 10 50 L 50 50 M 10 53 L 50 53" fill="none" stroke="#c00" stroke-width="0.3" '
+        'inkstitch:satin_column="True" inkstitch:satin_method="e_stitch" inkstitch:zigzag_spacing_mm="2"/>'
+        '</svg>', encoding="utf-8")
+    d = import_svg(str(svg), target_width_mm=None, stroke_as_column=True)
+    assert not [o for o in d.objects if isinstance(o, SatinObject)]
+    st = [o for o in d.objects if isinstance(o, StitchesObject)]
+    assert len(st) == 1
+    pts = [p for r in st[0].runs(None) for p in r]
+    assert len(pts) == 3 * 21   # 40 mm / 2 mm -> 21 Paare, je drei Einstiche
+    ys = sorted({round(p[1], 1) for p in pts})
+    assert len(ys) == 2 and abs(ys[1] - ys[0] - 3.0) < 0.05
+    a0, b0, a1, a2 = pts[0], pts[1], pts[2], pts[3]
+    assert a0 == a1 and abs(b0[1] - a0[1]) > 2.9 and abs(a2[0] - a0[0] - 2.0) < 0.05
+    d.build_plan()
+
+
+def test_svg_import_e_stitch_copies_share_the_file_budget(tmp_path):
+    """Viele <use>-Kopien einer E-Stich-Säule: das Datei-Budget greift, statt endlos Stiche zu erzeugen."""
+    import pytest
+    from openstitch.engine import pro_tools
+    from openstitch.engine.pro_tools import import_svg
+    uses = "".join(f'<use href="#e" x="0" y="{i * 0.01}"/>' for i in range(400))
+    svg = tmp_path / "many.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkstitch="http://inkstitch.org/namespace" '
+        'width="1000mm" height="100mm" viewBox="0 0 1000 100"><defs>'
+        '<path id="e" d="M 0 50 L 1000 50 M 0 53 L 1000 53" fill="none" stroke="#c00" stroke-width="0.3" '
+        'inkstitch:satin_column="True" inkstitch:satin_method="e_stitch" inkstitch:zigzag_spacing_mm="0.3"/>'
+        '</defs>' + uses + '</svg>', encoding="utf-8")
+    assert 400 * 3 * 3000 > pro_tools._SVG_MAX_RIPPLE_POINTS
+    with pytest.raises(ValueError):
+        import_svg(str(svg), target_width_mm=None, stroke_as_column=True)
+
+
 def test_meander_fill_is_one_simple_line_inside_and_imported_from_inkstitch(tmp_path):
     """Mäanderfüllung: eine geschlossene Linie ohne Kreuzung, ganz in der Fläche, gleichmässig
     verteilt; Ink/Stitch „meander fill“ wird zu diesem Muster (mit Zickzack-Breite)."""
