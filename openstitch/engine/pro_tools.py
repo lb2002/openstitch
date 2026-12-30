@@ -357,8 +357,8 @@ def _inkstitch_helper(el, tag: str) -> bool:
     for k in el.attrib:
         if k.endswith("connection-start") or k.endswith("connection-end"):
             return True
-    # Führungslinien (geführte Füllung, Ripple) und Musterlinien: Hilfslinien, kein Stich –
-    # ausser die Linie trägt selbst eine Stichart (Satinsäule mit Marker stickt Ink/Stitch trotzdem)
+    # Führungslinien (geführte Füllung, Ripple, auch Satin-Führungen) und Musterlinien: Hilfslinien,
+    # kein Stich – ausser die Linie trägt selbst eine Stichart (stroke_method)
     if _is_inkstitch_guide(el):
         return True
     if tag == "g":
@@ -520,6 +520,10 @@ def _satin_guided_ripple(pattern, guides, el, mm_per_unit: float, budget=None):
     from shapely.geometry import LineString as _LS
     mid = ((p0.real + p1.real) / 2, (p0.imag + p1.imag) / 2)
     pm = Point(mid)
+    if budget is not None:  # auch die Suche nach der nächsten Führung zählt
+        budget[0] -= sum(len(g[0]) + len(g[1]) for g in guides)
+        if budget[0] < 0:
+            raise ValueError("SVG ist zu komplex (zu viele Ripple-Linien).")
     a, b = min(guides, key=lambda g: min(_LS(g[0]).distance(pm), _LS(g[1]).distance(pm)))
     length = (_polyline_len(a) + _polyline_len(b)) / 2.0
     count = None
@@ -591,6 +595,15 @@ def _inkstitch_hints(el) -> dict:
             h["end_row_spacing"] = float(attrs["end_row_spacing_mm"])
     except ValueError:
         pass
+    # Steppstich: Stichlänge, Durchgänge (repeats) und Bohnenstich wie im Ink/Stitch-Dialog
+    for key, name, lo, hi in (("run_len", "running_stitch_length_mm", 0.5, 8.0),
+                              ("run_passes", "repeats", 1, 9), ("bean", "bean_stitch_repeats", 0, 4)):
+        try:
+            if attrs.get(name, "").strip():
+                v = float(attrs[name].split()[0])
+                h[key] = max(lo, min(hi, v if key == "run_len" else int(v)))
+        except (ValueError, IndexError):
+            pass
     return h
 
 
@@ -940,7 +953,7 @@ def import_svg(
             hints["circle"] = True
             if el.get("id") in targets:
                 hints["center"] = targets[el.get("id")]
-        if hints and style.get("fill", "black").strip().lower() != "none":
+        if hints:  # Füllung: Winkel, Muster; Kontur: Stichlänge, Durchgänge
             style = dict(style, **{"-os-hints": hints})
         method = next((v for k, v in el.attrib.items() if k.endswith("}stroke_method")), "")
         if method == "manual_stitch":
@@ -975,12 +988,36 @@ def import_svg(
         rails = _inkstitch_satin_area(el, subs) if is_stroke else None
         if rails is not None:  # Ink/Stitch-Satinsäule: Fläche zwischen den zwei Schienen als Satin
             st2 = {k: v for k, v in style.items() if k != "-os-hints"}
+            try:  # Ink/Stitch: Zickzack-Abstand Spitze zu Spitze, wie unser Satin-Abstand (gleiche Seite)
+                zz = float(_inkstitch_attr(el, "zigzag_spacing_mm", "") or 0)
+            except ValueError:
+                zz = 0.0
+            st2["-os-hints"] = {"satin": True}  # in Ink/Stitch als Satinsäule digitalisiert
+            if zz > 0:
+                st2["-os-hints"]["satin_spacing"] = zz
+            # Unterlage, falls im Ink/Stitch-Dialog gewählt (fehlen die Angaben: unsere Automatik)
+            ul = {n: str(_inkstitch_attr(el, n + "_underlay", "")).strip().lower()
+                  for n in ("center_walk", "contour", "zigzag")}
+            if any(ul.values()):
+                c, k, z = (ul[n] == "true" for n in ("center_walk", "contour", "zigzag"))
+                st2["-os-hints"]["satin_underlay"] = (
+                    "kante+zickzack" if k and z else "zickzack" if z else "kante" if k else "mitte" if c else "")
+            # Zugausgleich wie in Ink/Stitch: je Seite fester Betrag plus Prozent der Breite
+            for key, name in (("pull_mm", "pull_compensation_mm"), ("pull_pct", "pull_compensation_percent")):
+                try:
+                    v = (_inkstitch_attr(el, name, "") or "").split()
+                    if v:
+                        st2["-os-hints"][key] = float(v[0])
+                except ValueError:
+                    pass
             st2["fill"], st2["stroke"], st2["fill-opacity"] = style.get("stroke", "black"), "none", style.get("stroke-opacity", "1")
             emit([(rails, True)], True, m, st2, opacity)
             return
         emit(subs, fillable, m, style, opacity)
 
     walk(root, _IDENT, {}, 1.0, frozenset())
+    # Datei aus Ink/Stitch? Dann gelten dessen Voreinstellungen (einfacher Steppstich) auch ohne Angaben
+    ink_doc = any(k.startswith(_INKSTITCH_NS) for e in root.iter() if isinstance(e.tag, str) for k in e.attrib)
 
     if not raw_items:
         raise ValueError("Keine unterstützten Vektorpfade in der SVG-Datei gefunden.")
@@ -1029,8 +1066,19 @@ def import_svg(
                     d.objects.append(fo)
                     continue
                 typ, maxw = _fast_stroke_width(pg)
-                if maxw <= 6.2 and pg.area < 450.0:
-                    d.objects.append(SatinObject(th, name="SVG-Satin", geom=pg))
+                if (maxw <= 6.2 and pg.area < 450.0) or (hints.get("satin") and maxw <= 12.0):
+                    so = SatinObject(th, name="SVG-Satin", geom=pg)
+                    if hints.get("satin_spacing"):  # in Ink/Stitch gewählte Dichte (z. B. lichter Zickzack)
+                        so.spacing = max(0.2, min(3.0, round(hints["satin_spacing"], 2)))
+                        so.density_mode = "konstant"
+                    if "satin_underlay" in hints:
+                        so.underlay = bool(hints["satin_underlay"])
+                        so.underlay_style = hints["satin_underlay"] or "auto"
+                    if "pull_mm" in hints:
+                        so.pull_comp = max(0.0, min(0.8, hints["pull_mm"]))
+                    if "pull_pct" in hints:
+                        so.pull_pct = max(0.0, min(30.0, hints["pull_pct"]))
+                    d.objects.append(so)
                 else:
                     ang = (main_axis_angle(pg) + 90) % 180 - 90
                     d.objects.append(FillObject(th, name="SVG-Fläche", geom=pg, angle=round(ang, 1)))
@@ -1039,9 +1087,13 @@ def import_svg(
             mm_lines = [to_mm(l) for l in lines]
             w_mm = sw * scale
             if mode == "ripple":  # Ripple: einfacher Steppstich, Linie an Linie
+                # Ripple-Linien sind dicht gerechnet: wie Ink/Stitch mit Toleranz vereinfachen, sonst
+                # landet auf jedem Rechenpunkt ein Einstich (Herz-Beispiel: 0,8 mm statt 2,5 mm Stiche)
                 geom = mm_lines[0] if len(mm_lines) == 1 else MultiLineString(mm_lines)
+                geom = geom.simplify(0.1, preserve_topology=False)
                 if geom.length > 0.8:
-                    d.objects.append(RunObject(th, name="SVG-Ripple", geom=geom, repeats=0, stitch_len=2.0))
+                    d.objects.append(RunObject(th, name="SVG-Ripple", geom=geom, repeats=0,
+                                               stitch_len=float(hints.get("run_len", 2.5))))
                 continue
             if mode == "manual":  # Ink/Stitch-Handstich: jeder Knoten ist ein Einstich
                 runs = [list(l.coords) for l in mm_lines if len(l.coords) >= 2]
@@ -1051,7 +1103,17 @@ def import_svg(
             if w_mm < 1.2:  # dünne Kontur -> Bohnenstich
                 geom = mm_lines[0] if len(mm_lines) == 1 else MultiLineString(mm_lines)
                 if geom.length > 0.8:
-                    d.objects.append(RunObject(th, name="SVG-Kontur", geom=geom, repeats=1))
+                    if ink_doc:  # in Ink/Stitch digitalisiert: Steppstich so, wie der Digitizer ihn eingestellt hat
+                        passes, bean = int(hints.get("run_passes", 1)), int(hints.get("bean", 0))
+                        if passes % 2 == 0:  # gerade Anzahl Durchgänge: hin und zurück, endet am Anfang
+                            dl = [LineString(list(l.coords) + list(l.coords)[-2::-1]) for l in mm_lines]
+                            geom = dl[0] if len(dl) == 1 else MultiLineString(dl)
+                            passes -= 1
+                        ro = RunObject(th, name="SVG-Kontur", geom=geom, repeats=max(bean, (passes - 1) // 2),
+                                       stitch_len=float(hints.get("run_len", 2.5)), keep_direction=True)
+                        d.objects.append(ro)
+                    else:
+                        d.objects.append(RunObject(th, name="SVG-Kontur", geom=geom, repeats=1))
             elif stroke_as_column and w_mm <= 10.0:  # echte Satinsäule entlang der exakten Mittellinie
                 geom = mm_lines[0] if len(mm_lines) == 1 else MultiLineString(mm_lines)
                 if geom.length > 0.5:

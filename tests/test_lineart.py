@@ -212,3 +212,36 @@ def test_svg_import_inkstitch_satin_guided_ripple_circular_fill_and_chain(tmp_pa
     assert isinstance(ch, RunObject) and len(ch.runs(None)) == 1  # Kette in einem Zug
     plan = d.build_plan()
     assert sum(1 for b in plan.blocks for s in b.stitches if s.cmd == Cmd.STITCH) > 100
+
+
+def test_svg_import_inkstitch_running_and_satin_settings(tmp_path):
+    """Ink/Stitch-Datei: Steppstich mit Stichlänge, zwei Durchgängen und gezeichneter Richtung;
+    Satinsäule mit Zickzack-Abstand, Zugausgleich und Unterlage aus dem Ink/Stitch-Dialog."""
+    from openstitch.core.design import RunObject, SatinObject
+    from openstitch.engine.pro_tools import import_svg
+    svg = tmp_path / "ink.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkstitch="http://inkstitch.org/namespace" '
+        'width="100mm" height="100mm" viewBox="0 0 100 100">'
+        '<path d="M 10 10 L 60 10" fill="none" stroke="#000" stroke-width="0.3" '
+        'inkstitch:running_stitch_length_mm="3" inkstitch:repeats="2"/>'
+        '<path d="M 60 30 L 10 30" fill="none" stroke="#000" stroke-width="0.3"/>'
+        '<path d="M 10 50 L 80 50 M 10 53 L 80 53" fill="none" stroke="#c00" stroke-width="0.3" '
+        'inkstitch:satin_column="True" inkstitch:zigzag_spacing_mm="1.5" inkstitch:pull_compensation_mm="0.5" '
+        'inkstitch:pull_compensation_percent="10" inkstitch:zigzag_underlay="True"/>'
+        '</svg>', encoding="utf-8")
+    d = import_svg(str(svg), target_width_mm=None, stroke_as_column=True)
+    runs = [o for o in d.objects if isinstance(o, RunObject)]
+    sat = [o for o in d.objects if isinstance(o, SatinObject)]
+    assert len(runs) == 2 and len(sat) == 1
+    a, b = runs
+    assert a.repeats == 0 and abs(a.stitch_len - 3.0) < 1e-6 and a.keep_direction and b.keep_direction
+    ra = a.runs((100.0, 100.0))[0]   # auch wenn der Start näher am Ende liegt: wie gezeichnet
+    assert math.dist(ra[0], ra[-1]) < 0.01   # hin und zurück: endet am Anfang
+    rb = b.runs((-100.0, -100.0))[0]
+    assert rb[0][0] > rb[-1][0]   # von rechts nach links wie gezeichnet
+    s = sat[0]
+    assert abs(s.spacing - 1.5) < 1e-6 and s.density_mode == "konstant"
+    assert abs(s.pull_comp - 0.5) < 1e-6 and abs(s.pull_pct - 10.0) < 1e-6
+    assert s.underlay and s.underlay_style == "zickzack"
+    d.build_plan()
