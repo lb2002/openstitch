@@ -375,6 +375,8 @@ TABLE: dict[str, str] = {
     "opt_wellen": "Dalga",
     "opt_kontur": "Kontur",
     "opt_kreis": "Dairesel",
+    "lbl_stop_after": 'Makine sonra durur',
+    "tip_stop_after": 'Aplike için: bu nesneden sonra makine durur, örneğin kumaşı yerleştirmek veya kesmek için. Nakış dosyasında burada bir renk değişimi vardır.',
     "opt_maeander": "Menderes",
     "opt_auto": "Otomatik",
     "opt_mitte": "Orta hat dikişi",

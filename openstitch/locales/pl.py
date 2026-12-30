@@ -375,6 +375,8 @@ TABLE: dict[str, str] = {
     "opt_wellen": "Fale",
     "opt_kontur": "Kontur",
     "opt_kreis": "Okrąg",
+    "lbl_stop_after": 'Maszyna zatrzymuje się potem',
+    "tip_stop_after": 'Do aplikacji: po tym obiekcie maszyna się zatrzymuje, na przykład aby położyć lub przyciąć tkaninę. W pliku haftu jest tu zmiana koloru.',
     "opt_maeander": "Meander",
     "opt_auto": "Automatycznie",
     "opt_mitte": "Przebieg środkiem",

@@ -91,6 +91,7 @@ class EmbObject:
     visible: bool = True
     id: int = field(default_factory=_new_id)
     kind: str = "base"
+    stop_after: bool = False  # Maschine hält nach diesem Objekt an (Applikation: Stoff auflegen/zuschneiden)
 
     # Parameter, die in der Eigenschaftsleiste erscheinen: (attr, Label, Typ, min, max, step)
     PARAMS = ()
@@ -124,8 +125,11 @@ class EmbObject:
 
     # --- Serialisierung ----------------------------------------------------
     def base_dict(self) -> dict:
-        return {"kind": self.kind, "thread": self.thread.to_dict(), "name": self.name,
-                "transform": list(self.transform), "visible": self.visible}
+        d = {"kind": self.kind, "thread": self.thread.to_dict(), "name": self.name,
+             "transform": list(self.transform), "visible": self.visible}
+        if self.stop_after:
+            d["stop_after"] = True
+        return d
 
     def to_dict(self) -> dict:
         d = self.base_dict()
@@ -687,6 +691,8 @@ def object_from_dict(d: dict) -> EmbObject:
         raise ValueError("invalid transform")
     kw = {"thread": Thread.from_dict(d["thread"]), "name": str(d.get("name", "")),
           "transform": transform, "visible": bool(d.get("visible", True))}
+    if d.get("stop_after"):
+        kw["stop_after"] = True
     if "geom" in d:
         kw["geom"] = wkt.loads(d["geom"]) if d["geom"] else None
     if "stitch_runs" in d:
@@ -758,6 +764,8 @@ def color_sorted(objects: list[EmbObject]) -> list[EmbObject]:
         # rückwärts nach dem letzten Objekt gleicher Farbe suchen, solange nichts überlappt
         for k in range(len(out) - 1, -1, -1):
             prev = out[k]
+            if o.stop_after or prev.stop_after:
+                break  # nie über einen Maschinenhalt hinweg (Applikation: Reihenfolge ist Arbeitsablauf)
             if prev.thread.hex == o.thread.hex:
                 pos = k + 1
                 break
@@ -864,7 +872,7 @@ def optimize_object_order(objects: list[EmbObject]) -> list[EmbObject]:
         j = i + 1
         hex_c = sorted_objs[i].thread.hex
         group = [sorted_objs[i]]
-        while j < n and sorted_objs[j].thread.hex == hex_c:
+        while j < n and sorted_objs[j].thread.hex == hex_c and not sorted_objs[j - 1].stop_after:
             cand = sorted_objs[j]
             fc = fp(cand)
             if fc is not None and any(fp(prev) is not None and fc.intersects(fp(prev)) for prev in group):
@@ -1024,7 +1032,7 @@ class Design:
 
         Das Objekt soll dort aufhören, damit der Weg zum nächsten (z. B. zum nächsten
         Buchstaben) kurz bleibt und ohne Schnitt gezogen werden kann."""
-        if not later or later[0].thread.hex != obj.thread.hex:
+        if not later or later[0].thread.hex != obj.thread.hex or obj.stop_after:
             return None
         from shapely.ops import nearest_points
         g, n = obj.world_geom(), later[0].world_geom()
@@ -1096,14 +1104,18 @@ class Design:
         live = {o.id for o in self.objects}
         for k in [k for k in self._cache if k[0] not in live]:
             del self._cache[k]
+        stop_pending = False  # das vorige Objekt verlangt einen Maschinenhalt
         for i, obj in enumerate(vis):
             if progress:
                 progress(i, len(vis))
             obj._on_fill = self._lies_on_fill(obj, vis[:i])
             runs = self.object_runs(obj, cur, vis[i + 1:])
             if not runs:
+                stop_pending = stop_pending or (obj.stop_after and block is not None)
                 continue
-            if block is None or block.thread.hex != obj.thread.hex:
+            if block is None or block.thread.hex != obj.thread.hex or stop_pending:
+                # Halt: neuer Block, auch bei gleicher Farbe (im Maschinenformat ein Farbwechsel/Stopp)
+                stop_pending = False
                 if block is not None and block.stitches:
                     self._end_block(block, cur)
                 block = ColorBlock(obj.thread)
@@ -1126,12 +1138,14 @@ class Design:
             # Noch nicht gestickte Flächen derselben Farbe (dieses Objekt vor seinem ersten Lauf,
             # die folgenden Objekte bis zum Farbwechsel): ein Verbindungsweg darunter verschwindet
             later_same = []
-            for o2 in vis[i + 1:]:
+            for o2 in ([] if obj.stop_after else vis[i + 1:]):
                 if o2.thread.hex != obj.thread.hex:
                     break
                 g2 = o2.world_geom()
                 if g2 is not None and not g2.is_empty and g2.geom_type in ("Polygon", "MultiPolygon"):
                     later_same.append(g2)
+                if o2.stop_after:
+                    break
             fut_later = unary_union(later_same) if later_same else None
             fut_first = unary_union([x for x in (g if g is not None and not g.is_empty and g.geom_type in ("Polygon", "MultiPolygon") else None, fut_later) if x is not None]) \
                 if (fut_later is not None or (g is not None and not g.is_empty)) else None
@@ -1139,6 +1153,8 @@ class Design:
                 cur_in_block = self._connect(block, cur_in_block, run, cover,
                                              future=fut_first if ri == 0 else fut_later)
                 cur = cur_in_block
+            if obj.stop_after:
+                stop_pending = True
         if block is not None and block.stitches:
             self._end_block(block, cur)
         # Kinematik- & Stichdichten-Optimierung (verhindert Mikrostiche & Fadenklumpen)

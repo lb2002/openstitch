@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.6.0
+
+### Appliqué: machine stops
+- New object setting **"Machine stops afterwards"** in the properties panel. After the object, the machine stops, for example so the fabric can be placed or trimmed. The stitch file gets a colour change there, even when the colour stays the same. This is how Ink/Stitch and the machine formats mark a stop.
+- Ink/Stitch `stop_after="True"` is imported. Ink/Stitch appliqué sample: the same 7 sections as in Ink/Stitch (placement line, stop, tack-down, stop, cover satin and so on). Before, it had 4 sections and the machine would have stitched straight through.
+- Sorting by colour never moves an object across a stop, because the order there is the work sequence.
+
+### Ink/Stitch import
+- Columns that the digitizer marked as satin stay satin up to 20 mm wide (before: 12 mm, wider ones became a fill). Ink/Stitch puff sample: thread 3.5 → 9.6 m (Ink/Stitch: 12.4 m), and it now looks like the Ink/Stitch result.
+
 ## v0.5.9
 
 ### Speed

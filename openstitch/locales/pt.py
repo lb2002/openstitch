@@ -375,6 +375,8 @@ TABLE: dict[str, str] = {
     "opt_wellen": "Ondas",
     "opt_kontur": "Contorno",
     "opt_kreis": "Circular",
+    "lbl_stop_after": 'A máquina para depois',
+    "tip_stop_after": 'Para aplicações: depois deste objeto a máquina para, por exemplo para colocar ou aparar o tecido. No ficheiro de bordado há aqui uma mudança de cor.',
     "opt_maeander": "Meandro",
     "opt_auto": "Automático",
     "opt_mitte": "Passada central",
