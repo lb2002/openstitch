@@ -10,7 +10,7 @@
 - When a single running stitch is the last one before the next object in the same colour, it now runs in the direction that ends near that object. Ink/Stitch iris sample: jumps 18 → 17.
 
 ### Checked
-- Robustness run over 36 sample files in 3 variants each: no crashes. Every file still gives the same result as before.
+- Robustness run over 36 sample files in 3 variants each: no crashes. 99 of 108 runs stitch out, the same count as before. The other 9 stop with an input error.
 
 ## v0.5.7
 
