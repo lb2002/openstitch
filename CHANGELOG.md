@@ -4,6 +4,7 @@
 
 ### Ink/Stitch import
 - **E-stitch:** a satin column with `satin_method="e_stitch"` becomes an E-stitch, the stitch used to hold appliqués. Before, it became a dense satin. At each spacing the needle goes from the first rail to the second and back, and in between it runs along the first rail (`_|_|_|`), as in Ink/Stitch. The spacing comes from `zigzag_spacing_mm` (Ink/Stitch default 0.4 mm). Pull compensation is applied per side.
+- E-stitches count against the same file-wide limit as ripple lines, including all `<use>` copies. A crafted file with very many copies stops with an error instead of generating millions of stitches.
 - 11 of the 36 Ink/Stitch samples use E-stitches. Dense crane: 25.8k → 24.6k stitches, jumps 5 → 4. Crane: 18.6k → 17.4k stitches, jumps 9 → 7.
 
 ### Fewer jumps

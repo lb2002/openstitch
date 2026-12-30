@@ -700,7 +700,7 @@ def _inkstitch_satin_area(el, subs):
     return list(a) + list(reversed(b))
 
 
-def _inkstitch_e_stitch(el, subs, m, mm_per_unit: float):
+def _inkstitch_e_stitch(el, subs, m, mm_per_unit: float, budget=None):
     """Ink/Stitch-Satinsäule mit satin_method="e_stitch" (E-Stich für Applikationen): je Abstand
     ein Stich von der ersten zur zweiten Schiene und zurück, dazwischen ein Stich der ersten Schiene
     entlang (_|_|_|). Gibt die Einstiche in Dokumentkoordinaten zurück, oder None."""
@@ -732,6 +732,10 @@ def _inkstitch_e_stitch(el, subs, m, mm_per_unit: float):
     pull_mm, pull_pct = max(0.0, min(2.0, num("pull_compensation_mm", 0.0))), max(0.0, min(50.0, num("pull_compensation_percent", 0.0)))
     la, lb = length(a), length(b)
     n = int(min(20000, max(2, round((la + lb) / 2 / spacing) + 1)))
+    if budget is not None:  # gemeinsames Budget der Datei (auch über <use>-Kopien hinweg)
+        budget[0] -= 3 * n + len(a) + len(b)
+        if budget[0] < 0:
+            raise ValueError("SVG ist zu komplex (zu viele E-Stiche).")
 
     def sample(pts, total):
         p = np.asarray(pts, dtype=float)
@@ -1049,7 +1053,7 @@ def import_svg(
         is_stroke = (style.get("fill", "black").strip().lower() == "none"
                      and style.get("stroke", "none").strip().lower() not in ("none", ""))
         rails = _inkstitch_satin_area(el, subs) if is_stroke else None
-        estitch = _inkstitch_e_stitch(el, subs, m, svg_mpu) if rails is not None else None
+        estitch = _inkstitch_e_stitch(el, subs, m, svg_mpu, budget=ripple_budget) if rails is not None else None
         if estitch:  # E-Stich: jeder Punkt ist ein Einstich, wie bei Ink/Stitch
             emit([(estitch, False)], False, _IDENT, dict(style, **{"-os-mode": "manual"}), opacity)
             return

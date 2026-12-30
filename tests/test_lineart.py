@@ -271,6 +271,24 @@ def test_svg_import_inkstitch_e_stitch(tmp_path):
     d.build_plan()
 
 
+def test_svg_import_e_stitch_copies_share_the_file_budget(tmp_path):
+    """Viele <use>-Kopien einer E-Stich-Säule: das Datei-Budget greift, statt endlos Stiche zu erzeugen."""
+    import pytest
+    from openstitch.engine import pro_tools
+    from openstitch.engine.pro_tools import import_svg
+    uses = "".join(f'<use href="#e" x="0" y="{i * 0.01}"/>' for i in range(400))
+    svg = tmp_path / "many.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkstitch="http://inkstitch.org/namespace" '
+        'width="1000mm" height="100mm" viewBox="0 0 1000 100"><defs>'
+        '<path id="e" d="M 0 50 L 1000 50 M 0 53 L 1000 53" fill="none" stroke="#c00" stroke-width="0.3" '
+        'inkstitch:satin_column="True" inkstitch:satin_method="e_stitch" inkstitch:zigzag_spacing_mm="0.3"/>'
+        '</defs>' + uses + '</svg>', encoding="utf-8")
+    assert 400 * 3 * 3000 > pro_tools._SVG_MAX_RIPPLE_POINTS
+    with pytest.raises(ValueError):
+        import_svg(str(svg), target_width_mm=None, stroke_as_column=True)
+
+
 def test_meander_fill_is_one_simple_line_inside_and_imported_from_inkstitch(tmp_path):
     """Mäanderfüllung: eine geschlossene Linie ohne Kreuzung, ganz in der Fläche, gleichmässig
     verteilt; Ink/Stitch „meander fill“ wird zu diesem Muster (mit Zickzack-Breite)."""
