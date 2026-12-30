@@ -88,3 +88,22 @@ def test_fill_under_column_end_has_no_bare_gap():
                 segs.append(LineString([(a.x, a.y), (c.x, c.y)]).buffer(0.2))
     probe = box(0.3, -2.0, 2.4, 2.0)
     assert unary_union(segs).intersection(probe).area / probe.area > 0.97
+
+
+def test_contour_fill_starts_at_entry_and_ends_at_next_object():
+    """Konturfüllung: äusserster Ring beginnt beim Einstieg; folgt gleich ein Objekt derselben
+    Farbe, läuft sie von innen nach aussen und endet am Rand bei diesem Objekt (kein Sprung)."""
+    from shapely.geometry import LineString, Point
+    from openstitch.core.design import Design, FillObject, RunObject
+    from openstitch.core.stitchplan import Thread
+    from openstitch.engine.fill import contour_fill_runs
+    red = Thread((204, 0, 0), "Rot")
+    g = Point(0, 0).buffer(10)
+    rs = contour_fill_runs(g, 0.6, 2.5, start=(0, -10))
+    assert Point(rs[0][0]).distance(Point(0, -10)) < 1.0
+    f = FillObject(red, geom=g, pattern="kontur", underlay=False)
+    nxt = RunObject(red, geom=LineString([(10.5, 0), (20, 0)]), keep_direction=True)
+    f._exit_hint = Design._exit_hint(f, [nxt])
+    assert f._exit_hint == (10.5, 0.0)
+    runs = f.runs((0, -10))
+    assert Point(runs[-1][-1]).distance(Point(10.5, 0)) < 1.5

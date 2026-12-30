@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.7
+
+### Fewer jumps
+- Contour fill: the outer ring started at an arbitrary point of the outline, and the fill always ended in the middle. Now the outer ring starts at the entry point. When the next object has the same colour and is close, the fill runs from the inside out and ends at the edge next to that object, as Ink/Stitch "inner to outer" does. Ink/Stitch sunflower sample: jumps 18 → 15 (Ink/Stitch: 11).
+- A fill now ends where the next object begins when that object has a fixed start, such as a running stitch in the drawn direction from an Ink/Stitch file.
+
+### Checked
+- All 36 Ink/Stitch samples: changes only where intended. Industry audit unchanged (98.1).
+
 ## v0.5.6
 
 ### Fill
