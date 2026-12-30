@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Stitching
+- Circular fill in jagged shapes (leaves): when no path inside the shape connects two arcs, the thread now runs just inside the edge, as the normal fill already does, instead of jumping. Ink/Stitch poppy sample: one jump less. No other sample changes.
+
 ## v0.6.1
 
 ### Plugin for Claude Code and the ChatGPT desktop app
