@@ -32,7 +32,119 @@ PATTERNS: dict[str, list[float]] = {
     "wellen": [0.0, 0.25, 0.5, 0.75, 0.5, 0.25],
     "kontur": [0.0],                          # Organischer Kontur-Füllstich (folgt der Form!)
     "kreis": [0.0],                           # Kreisfüllung: konzentrische Kreise um einen Mittelpunkt
+    "maeander": [0.0],                        # Mäander/Stippling: eine verschlungene Linie, die die Fläche füllt
 }
+
+
+MEANDER_MIN_SPACING = 0.8   # mm: dichter wäre kein Mäander mehr, sondern ein Fadenknäuel
+MEANDER_MAX_CELLS = 20000
+
+
+def meander_fill_runs(geom, spacing: float = 2.0, stitch_len: float = 2.5, start: Pt | None = None,
+                      seed: int | None = None, zigzag_width: float = 0.0,
+                      zigzag_spacing: float = 1.0) -> list[list[Pt]]:
+    """Mäanderfüllung (Stippling, Ink/Stitch „meander fill“, Hatch „stipple“): eine geschwungene
+    Linie, die sich nie kreuzt und die Fläche im Linienabstand `spacing` gleichmässig füllt.
+
+    Verfahren: Raster mit Zellen von 2·spacing, zufälliger Spannbaum über die Zellen, dann einmal
+    um den „dicken“ Baum herum (Rand des Baums, gepuffert um spacing/2). Benachbarte Bahnen liegen
+    so genau `spacing` auseinander, die Linie ist geschlossen und kreuzungsfrei. Danach geglättet
+    (Chaikin) für den runden Mäander-Look. Gleiche Form und Saat ergeben dieselbe Linie.
+
+    zigzag_width > 0: die Linie wird als Zickzack dieser Breite gestickt (Spitze zu Spitze
+    `zigzag_spacing`), das gibt den „Fell“-Look von Ink/Stitch."""
+    import random
+    from shapely.geometry import MultiLineString
+    from shapely.ops import unary_union
+    s = max(MEANDER_MIN_SPACING, float(spacing))
+    out: list[list[Pt]] = []
+    cur = start
+    polys = polygons_of(clean(geom, 0.05))
+    if cur is not None:
+        polys.sort(key=lambda p: p.distance(Point(cur)))
+    for poly in polys:
+        inner = poly.buffer(-s / 2.0)
+        if inner.is_empty:
+            continue
+        cell = 2.0 * s
+        x0, y0, x1, y1 = inner.bounds
+        nx, ny = int((x1 - x0) / cell) + 1, int((y1 - y0) / cell) + 1
+        while nx * ny > MEANDER_MAX_CELLS:  # sehr grosse Fläche: gröberes Raster statt endloser Rechnung
+            cell *= 1.25
+            s = cell / 2.0
+            nx, ny = int((x1 - x0) / cell) + 1, int((y1 - y0) / cell) + 1
+        ox = x0 + ((x1 - x0) - (nx - 1) * cell) / 2.0
+        oy = y0 + ((y1 - y0) - (ny - 1) * cell) / 2.0
+        pin = prep(inner)
+        cells = {(i, j) for i in range(nx) for j in range(ny) if pin.contains(Point(ox + i * cell, oy + j * cell))}
+        if not cells:
+            continue
+        rnd = random.Random(seed if seed is not None else hash((round(poly.area, 3), round(x0, 3), round(y0, 3))) & 0xFFFFFFFF)
+        # Knoten leicht verschoben: aus dem Rasterlabyrinth werden organische Bögen
+        jit = {c: (ox + c[0] * cell + rnd.uniform(-0.3, 0.3) * s, oy + c[1] * cell + rnd.uniform(-0.3, 0.3) * s)
+               for c in sorted(cells)}
+        jit = {c: (p if pin.contains(Point(p)) else (ox + c[0] * cell, oy + c[1] * cell)) for c, p in jit.items()}
+        seen: set = set()
+        for root in sorted(cells):
+            if root in seen:
+                continue
+            # Zufälliger Spannbaum (Tiefensuche mit zufälliger Nachbarreihenfolge, iterativ)
+            seen.add(root)
+            edges, nodes, stack, bad = [], [root], [root], set()
+            while stack:
+                c = stack[-1]
+                nbr = [(c[0] + dx, c[1] + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+                nbr = [n for n in nbr if n in cells and n not in seen and (c, n) not in bad]
+                if not nbr:
+                    stack.pop()
+                    continue
+                n = rnd.choice(nbr)
+                # Verbindung nur, wenn die Strecke in der Fläche liegt (keine Abkürzung über eine Bucht)
+                a, b = jit[c], jit[n]
+                if not pin.contains(LineString([a, b])):
+                    bad.add((c, n))
+                    continue
+                seen.add(n)
+                edges.append((a, b))
+                nodes.append(n)
+                stack.append(n)
+            if edges:
+                thick = unary_union(MultiLineString(edges).buffer(s / 2.0, quad_segs=2))
+            else:
+                thick = Point(jit[nodes[0]]).buffer(s / 2.0)
+            for tp in polygons_of(thick):
+                ring = list(tp.exterior.coords)[:-1]
+                if len(ring) < 3:
+                    continue
+                ring = list(LineString(ring + [ring[0]]).simplify(0.15 * s).coords)[:-1]
+                # Glätten: Chaikin-Runden machen aus den Ecken weiche Bögen
+                for _ in range(3):
+                    sm = []
+                    for k in range(len(ring)):
+                        p, q = ring[k], ring[(k + 1) % len(ring)]
+                        sm.append((0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]))
+                        sm.append((0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]))
+                    ring = sm
+                if cur is not None:
+                    k = min(range(len(ring)), key=lambda i: dist(ring[i], cur))
+                    ring = ring[k:] + ring[:k]
+                if zigzag_width > 0.2:
+                    zs = max(0.3, float(zigzag_spacing)) / 2.0
+                    base = resample_uniform(ring + [ring[0]], zs)
+                    half = min(zigzag_width, 8.0) / 2.0  # darf breiter als der Linienabstand sein: Fell überlappt
+                    pts = []
+                    for k, p in enumerate(base):
+                        q0, q1 = base[max(0, k - 1)], base[min(len(base) - 1, k + 1)]
+                        dx, dy = q1[0] - q0[0], q1[1] - q0[1]
+                        n = math.hypot(dx, dy) or 1.0
+                        sg = half if k % 2 else -half
+                        pts.append((p[0] - dy / n * sg, p[1] + dx / n * sg))
+                else:
+                    pts = resample_uniform(ring + [ring[0]], stitch_len)
+                if len(pts) >= 2:
+                    out.append(pts)
+                    cur = pts[-1]
+    return out
 
 
 def circular_fill_runs(geom, spacing: float = 0.8, stitch_len: float = 3.0, center: Pt | None = None,
@@ -643,13 +755,19 @@ def _section_order(secs: list[list[_Seg]], polys, start: Pt | None, spacing: flo
 def fill_runs(geom, angle: float = 45.0, spacing: float = 0.4, stitch_len: float = 3.5,
               pattern: str = "standard", start: Pt | None = None,
               min_len: float = 1.0, hidden_travel: bool = True, center: Pt | None = None,
-              end_spacing: float | None = None) -> list[list[Pt]]:
+              end_spacing: float | None = None, zigzag_width: float | None = None) -> list[list[Pt]]:
     """Erzeugt Füllstich-Läufe. Jeder Lauf ist zusammenhängend; zwischen Läufen wird gesprungen.
 
     hidden_travel=False: für Unterlagen (werden ohnehin zugedeckt) – schneller, ohne die Suche nach
     verdeckten Wegen."""
     if pattern == "kontur":
         return contour_fill_runs(geom, spacing=spacing, stitch_len=min(stitch_len, 2.8), start=start)
+    if pattern == "maeander":
+        mr = meander_fill_runs(geom, spacing=spacing, stitch_len=min(stitch_len, 3.0), start=start,
+                               zigzag_width=zigzag_width or 0.0)
+        if mr:
+            return mr
+        pattern = "standard"  # zu schmal für einen Mäander: normale Füllung statt nichts
     if pattern == "kreis":
         return circular_fill_runs(geom, spacing=spacing, stitch_len=min(stitch_len, 3.0), center=center, start=start,
                                   end_spacing=end_spacing)

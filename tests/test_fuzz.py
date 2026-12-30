@@ -64,7 +64,7 @@ def _check_plan(d: Design, geom=None):
 
 @settings(max_examples=RUNS, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(points, st.integers(0, 3), st.floats(0.4, 12), st.floats(-180, 180),
-       st.sampled_from(["standard", "diagonal", "ziegel", "wellen", "kontur"]), st.booleans())
+       st.sampled_from(["standard", "diagonal", "ziegel", "wellen", "kontur", "kreis", "maeander"]), st.booleans())
 def test_fill_never_escapes(pts, kind, r, angle, pattern, underlay):
     g = _shape(pts, kind, r)
     if g is None or not polygons_of(g):

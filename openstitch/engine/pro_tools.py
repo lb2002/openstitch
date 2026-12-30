@@ -585,6 +585,18 @@ def _inkstitch_hints(el) -> dict:
     h["method"] = fm
     if fm == "contour_fill":
         h["contour"] = True
+    if fm == "meander_fill":  # Mäander: Linienabstand aus der Kachelgrösse (Skalierung in %)
+        try:
+            sc = float(str(attrs.get("meander_scale_percent", "100") or "100").split()[0])
+        except ValueError:
+            sc = 100.0
+        h["meander"] = max(0.8, min(4.0, 1.25 * sc / 100.0))
+        try:
+            zw = float(str(attrs.get("zigzag_width_mm", "0") or "0").split()[0])
+            if zw > 0:
+                h["meander_zigzag"] = min(8.0, zw)
+        except ValueError:
+            pass
     try:
         if attrs.get("row_spacing_mm"):
             h["row_spacing"] = float(attrs["row_spacing_mm"])
@@ -1047,6 +1059,12 @@ def import_svg(
                     fo = FillObject(th, name="SVG-Fläche", geom=pg, angle=hints.get("angle", 0.0))
                     if hints.get("contour"):
                         fo.pattern = "kontur"
+                    if hints.get("meander"):
+                        fo.pattern = "maeander"
+                        fo.spacing = hints["meander"]
+                        fo.stitch_len = max(1.5, min(7.0, float(hints.get("run_len", 2.5))))
+                        if hints.get("meander_zigzag"):
+                            fo.zigzag_width = hints["meander_zigzag"]
                     if hints.get("circle"):  # Kreisfüllung um den Zielpunkt (sonst um die Flächenmitte)
                         fo.pattern = "kreis"
                         if hints.get("end_row_spacing"):
@@ -1058,7 +1076,7 @@ def import_svg(
                         from shapely.ops import polylabel
                         depth = pg.exterior.distance(polylabel(pg, tolerance=0.2))
                         fo.spacing = max(0.4, min(3.0, round(depth / hints["rings"], 2)))
-                    if hints.get("row_spacing"):
+                    if hints.get("row_spacing") and not hints.get("meander"):
                         fo.spacing = max(0.25, min(3.0, hints["row_spacing"]))
                     if hints.get("no_underlay"):
                         fo.underlay = False

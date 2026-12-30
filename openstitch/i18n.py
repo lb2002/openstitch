@@ -999,6 +999,7 @@ _TABLE.update({
     "opt_wellen": ("Wellen", "Waves", "Vagues", "Ondas"),
     "opt_kontur": ("Kontur", "Contour", "Contour", "Contorno"),
     "opt_kreis": ("Kreis", "Circular", "Circulaire", "Circular"),
+    "opt_maeander": ("Mäander", "Meander", "Méandre", "Meandro"),
     # Satin-Unterlagen
     "opt_auto": ("Automatisch", "Automatic", "Automatique", "Automático"),
     "opt_mitte": ("Mittellauf", "Center walk", "Passage central", "Pasada central"),
