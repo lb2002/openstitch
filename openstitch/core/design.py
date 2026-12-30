@@ -377,8 +377,15 @@ class FillObject(EmbObject):
                     zw = max(0.0, min(8.0, float(self.zigzag_width)))
                 except (TypeError, ValueError):
                     zw = None
-            top = fill_runs(top_geom, ang, spacing, self.stitch_len, self.pattern, start=top_start, center=center,
+            inner_out = self.pattern == "kontur" and hint is not None
+            top = fill_runs(top_geom, ang, spacing, self.stitch_len, self.pattern,
+                            start=hint if inner_out else top_start, center=center,
                             end_spacing=end_sp, zigzag_width=zw)
+            if inner_out and top:
+                # Konturfüllung endet sonst in der Mitte, weit weg vom nächsten Objekt (Sprung).
+                # Von innen nach aussen gestickt (wie Ink/Stitch „innen nach aussen“) endet sie am
+                # Rand beim nächsten Objekt; der Einstieg innen liegt unter der eigenen Füllung.
+                top = [list(reversed(r)) for r in reversed(top)]
         # Unterlage und Weg zum Deckstich-Einstieg liegen unter dem Deckstich → verbinden statt trimmen
         under = [r for r in out if len(r) >= 2]
         if under and top:
@@ -1015,6 +1022,13 @@ class Design:
         g, n = obj.world_geom(), later[0].world_geom()
         if g is None or n is None or g.is_empty or n.is_empty:
             return None
+        if getattr(later[0], "keep_direction", False):
+            # Das nächste Objekt beginnt fest am gezeichneten Anfang: dort aufhören (wie Ink/Stitch)
+            ls = lines_of(n)
+            if ls:
+                q = ls[0].coords[0]
+                if g.distance(Point(q)) <= 12.0:
+                    return (q[0], q[1])
         if g.distance(n) > 12.0:
             return None  # weit weg: wird ohnehin geschnitten, dann zählt ein guter Einstieg mehr
         p = nearest_points(n, g)[0]

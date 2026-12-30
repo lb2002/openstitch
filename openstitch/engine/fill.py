@@ -244,7 +244,10 @@ def contour_fill_runs(geom, spacing: float = 0.45, stitch_len: float = 2.8,
     Stiche folgen konzentrischen Offset-Ringen von aussen nach innen – ideal für
     Tierfell, Blätter, Flammen und geschwungene Formen."""
     runs: list[list[Pt]] = []
-    for poly in polygons_of(clean(geom, 0.1)):
+    polys = polygons_of(clean(geom, 0.1))
+    if start is not None:
+        polys.sort(key=lambda p: p.exterior.distance(Point(start)))
+    for poly in polys:
         cur_geom = poly
         pts: list[Pt] = []
         depth = 0
@@ -268,6 +271,10 @@ def contour_fill_runs(geom, spacing: float = 0.45, stitch_len: float = 2.8,
                             runs.append(pts)
                         pts = resample_path(ring, stitch_len)
                 else:
+                    anchor = runs[-1][-1] if runs else start
+                    if anchor is not None:  # äusserster Ring beginnt beim Einstieg (bzw. beim nächsten Objekt)
+                        k = min(range(len(ring) - 1), key=lambda i: dist(ring[i], anchor))
+                        ring = ring[k:-1] + ring[:k + 1]
                     pts = resample_path(ring, stitch_len)
             cur_geom = cur_geom.buffer(-spacing * 1.15, join_style=1)
         if len(pts) >= 2:
