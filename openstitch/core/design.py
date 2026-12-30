@@ -567,8 +567,16 @@ class RunObject(EmbObject):
                 if closed:
                     k = min(range(len(coords) - 1), key=lambda i: dist(coords[i], cur))
                     coords = coords[k:-1] + coords[:k + 1]
-                elif dist(cur, coords[-1]) < dist(cur, coords[0]):
-                    coords.reverse()
+                else:
+                    hint = getattr(self, "_exit_hint", None) if not lines else None
+                    if hint is not None:
+                        # letzte Linie: Richtung so, dass Anfahrt + Weg zum nächsten Objekt kurz bleiben
+                        fwd = dist(cur, coords[0]) + dist(coords[-1], hint)
+                        rev = dist(cur, coords[-1]) + dist(coords[0], hint)
+                        if rev < fwd - 0.5:
+                            coords.reverse()
+                    elif dist(cur, coords[-1]) < dist(cur, coords[0]):
+                        coords.reverse()
             pts = bean_stitch(coords, self.stitch_len, self.repeats) if self.repeats else \
                 running_stitch(coords, self.stitch_len)
             out.append(pts)
