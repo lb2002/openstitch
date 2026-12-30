@@ -374,6 +374,7 @@ TABLE: dict[str, str] = {
     "opt_ziegel": "Tuğla",
     "opt_wellen": "Dalga",
     "opt_kontur": "Kontur",
+    "opt_kreis": "Dairesel",
     "opt_auto": "Otomatik",
     "opt_mitte": "Orta hat dikişi",
     "opt_kante": "Kenar dikişi",

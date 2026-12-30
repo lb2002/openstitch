@@ -69,3 +69,22 @@ def test_template_rejected_when_rungs_run_along_the_stroke():
     assert _min_rung_angle([across]) > 85
     assert _min_rung_angle([across, along]) < MIN_RUNG_ANGLE
     assert _min_rung_angle([along[:10]]) == 90.0  # kurze Säulen (Serifen, Fächer) zählen nicht
+
+
+def test_fill_under_column_end_has_no_bare_gap():
+    """Eine Säule endet flach. Ihre Fläche (für das Aussparen der Füllung darunter) darf keine
+    runde Kappe haben, sonst bleibt hinter dem Säulenende ein Halbkreis nackter Stoff."""
+    from shapely.geometry import LineString, box
+    from shapely.ops import unary_union
+    from openstitch.core.design import ColumnObject, Design, FillObject, Thread
+    from openstitch.core.stitchplan import Cmd
+    d = Design()
+    d.objects.append(FillObject(Thread((200, 30, 30), "r"), geom=box(-20, -10, 20, 10)))
+    d.objects.append(ColumnObject(Thread((20, 20, 200), "b"), geom=LineString([(-30, 0), (0, 0)]), width=5.0))
+    segs = []
+    for b in d.build_plan().blocks:
+        for a, c in zip(b.stitches, b.stitches[1:]):
+            if c.cmd == Cmd.STITCH:
+                segs.append(LineString([(a.x, a.y), (c.x, c.y)]).buffer(0.2))
+    probe = box(0.3, -2.0, 2.4, 2.0)
+    assert unary_union(segs).intersection(probe).area / probe.area > 0.97

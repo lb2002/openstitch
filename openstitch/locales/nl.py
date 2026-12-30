@@ -374,6 +374,7 @@ TABLE: dict[str, str] = {
     "opt_ziegel": "Baksteen",
     "opt_wellen": "Golven",
     "opt_kontur": "Contour",
+    "opt_kreis": "Cirkel",
     "opt_auto": "Automatisch",
     "opt_mitte": "Middenloop",
     "opt_kante": "Randloop",

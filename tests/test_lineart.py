@@ -168,3 +168,47 @@ def test_svg_import_inkstitch_fill_params_guides_and_ignore(tmp_path):
     assert b.angle == 45.0  # Richtung der Führungslinie
     assert rip.pattern == "kontur" and 2.5 <= rip.spacing <= 3.0  # 15 mm Tiefe / 5 Ringe
     d.build_plan()
+
+
+def test_svg_import_inkstitch_satin_guided_ripple_circular_fill_and_chain(tmp_path):
+    """Ink/Stitch-Schmetterling-Funktionen: Satin-Führung einer Ripple-Linie wird nicht gestickt,
+    die Ripple-Linie liegt auf jeder Sprosse; Kreisfüllung um den Zielpunkt; eine Kette vieler
+    kleiner Stücke in Zeichenreihenfolge wird in einem Zug gestickt."""
+    import math
+    from openstitch.core.design import FillObject, RunObject
+    from openstitch.core.stitchplan import Cmd
+    from openstitch.engine.pro_tools import import_svg
+    svg = tmp_path / "ink2.svg"
+    chain = " ".join(f"M {10 + 2.4 * k} 95 l 2 0" for k in range(30))  # 30 Stücke, Lücken 0.4 mm
+    svg.write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkstitch="http://inkstitch.org/namespace"
+      xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:xlink="http://www.w3.org/1999/xlink"
+      width="100mm" height="100mm" viewBox="0 0 100 100">
+      <g>
+        <path d="M 10 10 L 90 10 M 10 20 L 90 20" fill="none" stroke="#333" inkstitch:satin_column="True"
+              style="marker-start:url(#inkstitch-guide-line-marker)"/>
+        <path d="M 50 10 Q 53 15 50 20" fill="none" stroke="#c00" inkstitch:stroke_method="ripple_stitch"
+              inkstitch:min_line_dist_mm="2"/>
+      </g>
+      <g>
+        <rect id="r" x="20" y="40" width="40" height="40" fill="#0a0" inkstitch:fill_method="circular_fill"
+              inkstitch:row_spacing_mm="2"/>
+        <path inkscape:connection-start="#t" inkscape:connection-end="#r" d="M0 0 L1 1" fill="none" stroke="#000"/>
+        <use id="t" xlink:href="#inkstitch_target_point" x="25" y="45"/>
+      </g>
+      <path d="{chain}" fill="none" stroke="#00c"/>
+    </svg>''', encoding="utf-8")
+    d = import_svg(str(svg), target_width_mm=None)
+    colors = {o.thread.color for o in d.objects}
+    assert len(d.objects) == 3 and len(colors) == 3  # Führung nicht gestickt
+    rip, circ, ch = d.objects
+    g = rip.world_geom()
+    assert isinstance(rip, RunObject) and g.bounds[2] - g.bounds[0] > 70  # über die ganze Führung
+    assert isinstance(circ, FillObject) and circ.pattern == "kreis" and circ.radial_center is not None
+    cx, cy = circ.radial_center
+    x0, y0, x1, y1 = circ.world_geom().bounds
+    assert abs(cx - (x0 + 5)) < 0.6 and abs(cy - (y0 + 5)) < 0.6  # Zielpunkt 5 mm von der Ecke
+    runs = circ.runs(None)
+    assert runs and all(abs(math.dist(p, (cx, cy)) - math.dist(r[0], (cx, cy))) < 60 for r in runs for p in r[:1])
+    assert isinstance(ch, RunObject) and len(ch.runs(None)) == 1  # Kette in einem Zug
+    plan = d.build_plan()
+    assert sum(1 for b in plan.blocks for s in b.stitches if s.cmd == Cmd.STITCH) > 100

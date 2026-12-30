@@ -5,7 +5,7 @@ import math
 import re
 import xml.etree.ElementTree as ET
 
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 from ..auto.palette import nearest_thread
@@ -377,7 +377,7 @@ def _is_inkstitch_guide(el) -> bool:
         return False
     for k, v in el.attrib.items():
         n = k.rsplit("}", 1)[-1]
-        if (n == "satin_column" and str(v).lower() == "true") or n == "stroke_method":
+        if n == "stroke_method":
             return False
     return True
 
@@ -406,11 +406,57 @@ def _inkstitch_ignored_ids(root, ids) -> set:
     return out
 
 
+def _inkstitch_target_points(root, ids) -> dict:
+    """Ink/Stitch-Befehl „Zielpunkt“ (Mitte einer Kreisfüllung): Objekt-id → Punkt in
+    Dokumentkoordinaten. Der Punkt ist die Lage des Befehlssymbols (#inkstitch_target_point)."""
+    parent = {}
+    for p in root.iter():
+        for c in p:
+            parent[c] = p
+            if len(parent) > 200000:
+                return {}
+
+    memo = {}
+
+    def ctm(el, depth=0):
+        if el is None or depth > 64:
+            return _IDENT
+        hit = memo.get(id(el))
+        if hit is None:
+            hit = _mat_mul(ctm(parent.get(el), depth + 1), _parse_transform((el.get("transform") or "")[:4096]))
+            memo[id(el)] = hit
+        return hit
+    out = {}
+    seen = 0
+    for el in root.iter():
+        if not isinstance(el.tag, str):
+            continue
+        a = b = None
+        for k, v in el.attrib.items():
+            if k.endswith("connection-start"):
+                a = v.strip().lstrip("#")
+            elif k.endswith("connection-end"):
+                b = v.strip().lstrip("#")
+        if not a or not b:
+            continue
+        seen += 1
+        if seen > 20000:  # Budget: Verbindungslinien, nicht gefundene Ziele zählen
+            break
+        for sym, obj in ((a, b), (b, a)):
+            u = ids.get(sym)
+            if obj in out:
+                continue
+            if u is not None and (u.get("href") or u.get(_XLINK_HREF) or "").strip() == "#inkstitch_target_point":
+                m = _mat_mul(ctm(u), (1.0, 0.0, 0.0, 1.0, _svg_len(u.get("x")), _svg_len(u.get("y"))))
+                out[obj] = _apply_mat(m, [(0.0, 0.0)])[0]
+    return out
+
+
 def _inkstitch_guide_angle(group, m):
     """Richtung (Grad, wie FillObject.angle) der ersten Ink/Stitch-Führungslinie direkt in der
     Gruppe, oder None. Die Linie selbst wird nicht gestickt (siehe _inkstitch_helper)."""
     for ch in list(group)[:256]:
-        if not _is_inkstitch_guide(ch):
+        if not _is_inkstitch_guide(ch) or _is_satin_flag(ch):
             continue
         try:
             subs, _ = _shape_subpaths(_local(ch.tag), ch)
@@ -425,6 +471,95 @@ def _inkstitch_guide_angle(group, m):
             return None
         return round((math.degrees(math.atan2(y1 - y0, x1 - x0)) + 90) % 180 - 90, 1)
     return None
+
+
+def _is_satin_flag(el) -> bool:
+    return any(k.rsplit("}", 1)[-1] == "satin_column" and str(v).lower() == "true" for k, v in el.attrib.items())
+
+
+def _polyline_len(pts) -> float:
+    return sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+
+
+def _inkstitch_satin_guides(group, m) -> list:
+    """Satinsäulen mit Führungslinien-Markierung direkt in der Gruppe: die zwei Schienen in
+    Dokumentkoordinaten. Ink/Stitch stickt sie nicht, sondern legt die Ripple-Linie der Gruppe
+    Sprosse für Sprosse über diese Säule."""
+    out = []
+    for ch in list(group)[:256]:
+        if not (_is_inkstitch_guide(ch) and _is_satin_flag(ch)):
+            continue
+        try:
+            subs, _ = _shape_subpaths(_local(ch.tag), ch)
+        except Exception:
+            continue
+        rails = sorted((list(p) for p, _ in subs if len(p) >= 2), key=lambda p: -_polyline_len(p))[:2]
+        if len(rails) < 2:
+            continue
+        mm = _mat_mul(m, _parse_transform(ch.get("transform")))
+        # Schienen auf höchstens 2000 Punkte begrenzen (Schutz gegen aufgeblähte Dateien)
+        a, b = (_apply_mat(mm, r[:: max(1, len(r) // 2000)] + ([r[-1]] if len(r) > 2000 else [])) for r in rails)
+        if math.dist(a[0], b[0]) + math.dist(a[-1], b[-1]) > math.dist(a[0], b[-1]) + math.dist(a[-1], b[0]):
+            b = list(reversed(b))
+        out.append((a, b))
+        if len(out) >= 64:
+            break
+    return out
+
+
+def _satin_guided_ripple(pattern, guides, el, mm_per_unit: float, budget=None):
+    """Ink/Stitch-Ripple mit Satin-Führung: die (offene) Ripple-Linie wird auf jede Sprosse der
+    Säule gelegt, Anfang auf die eine, Ende auf die andere Schiene (gedreht und skaliert), im
+    Abstand min_line_dist_mm bzw. line_count Linien; die Kopien werden im Zickzack verbunden."""
+    if len(pattern) < 2 or not guides:
+        return None
+    p0, p1 = complex(*pattern[0]), complex(*pattern[-1])
+    if abs(p1 - p0) < 1e-9:
+        return None
+    import numpy as np
+    from shapely.geometry import LineString as _LS
+    mid = ((p0.real + p1.real) / 2, (p0.imag + p1.imag) / 2)
+    pm = Point(mid)
+    a, b = min(guides, key=lambda g: min(_LS(g[0]).distance(pm), _LS(g[1]).distance(pm)))
+    length = (_polyline_len(a) + _polyline_len(b)) / 2.0
+    count = None
+    try:
+        lc = _inkstitch_attr(el, "line_count", "")
+        if lc not in (None, ""):
+            count = int(float(lc))
+        else:
+            dist = float(_inkstitch_attr(el, "min_line_dist_mm", "") or 0)
+            if dist > 0:
+                count = int(length * (mm_per_unit or 1.0) / dist) + 1
+        expo = float(_inkstitch_attr(el, "exponent", "1") or 1) or 1.0
+    except ValueError:
+        count, expo = None, 1.0
+    count = max(2, min(400, count or 10))
+    # Anfang der Ripple-Linie auf die nähere Schiene, sonst würde das Muster gespiegelt
+    ps = Point(pattern[0])
+    if _LS(b).distance(ps) < _LS(a).distance(ps):
+        a, b = b, a
+    if str(_inkstitch_attr(el, "flip", "")).lower() == "true":
+        a, b = list(reversed(a)), list(reversed(b))
+    if budget is not None:
+        budget[0] -= count * len(pattern) + len(a) + len(b)
+        if budget[0] < 0:
+            raise ValueError("SVG ist zu komplex (zu viele Ripple-Linien).")
+
+    def sampler(rail):
+        arr = np.asarray(rail, float)
+        cum = np.concatenate(([0.0], np.cumsum(np.hypot(*np.diff(arr, axis=0).T))))
+        total = float(cum[-1]) or 1.0
+        return lambda t: (float(np.interp(t * total, cum, arr[:, 0])), float(np.interp(t * total, cum, arr[:, 1])))
+    at_a, at_b = sampler(a), sampler(b)
+    path = []
+    for k in range(count):
+        t = (k / (count - 1)) ** expo
+        qa, qb = complex(*at_a(t)), complex(*at_b(t))
+        f = (qb - qa) / (p1 - p0)
+        line = [((qa + (complex(*p) - p0) * f).real, (qa + (complex(*p) - p0) * f).imag) for p in pattern]
+        path.extend(line if k % 2 == 0 else line[::-1])
+    return path
 
 
 def _inkstitch_hints(el) -> dict:
@@ -449,6 +584,11 @@ def _inkstitch_hints(el) -> dict:
     try:
         if attrs.get("row_spacing_mm"):
             h["row_spacing"] = float(attrs["row_spacing_mm"])
+    except ValueError:
+        pass
+    try:
+        if attrs.get("end_row_spacing_mm"):
+            h["end_row_spacing"] = float(attrs["end_row_spacing_mm"])
     except ValueError:
         pass
     return h
@@ -749,6 +889,8 @@ def import_svg(
     # Budget gegen „Billion Laughs“-SVGs: verschachtelte <use> können sich exponentiell vervielfachen
     visited = [0]
     ripple_budget = [_SVG_MAX_RIPPLE_POINTS]  # alle Ripple-Linien der Datei zusammen
+    svg_mpu = _svg_mm_per_unit(root) or 1.0  # für Linienabstände in mm (Ripple mit Satin-Führung)
+    targets = _inkstitch_target_points(root, ids)  # Mittelpunkte von Kreisfüllungen
 
     def walk(el, ctm, inherited, opacity, active, as_group=False):
         tag = _local(el.tag)
@@ -782,6 +924,9 @@ def import_svg(
             ga = _inkstitch_guide_angle(el, m)
             if ga is not None:  # geführte Füllung: Reihen folgen grob der Führungslinie der Gruppe
                 style = dict(style, **{"-os-guide": ga})
+            sg = _inkstitch_satin_guides(el, m)
+            if sg or "-os-satin-guides" in style:
+                style = dict(style, **{"-os-satin-guides": sg})
             for ch in el:
                 walk(ch, m, style, opacity, active)
             return
@@ -791,6 +936,10 @@ def import_svg(
         hints = _inkstitch_hints(el)
         if hints and "-os-guide" in style and hints.get("method") == "guided_fill":
             hints["angle"] = style["-os-guide"]
+        if hints and hints.get("method") == "circular_fill":
+            hints["circle"] = True
+            if el.get("id") in targets:
+                hints["center"] = targets[el.get("id")]
         if hints and style.get("fill", "black").strip().lower() != "none":
             style = dict(style, **{"-os-hints": hints})
         method = next((v for k, v in el.attrib.items() if k.endswith("}stroke_method")), "")
@@ -805,6 +954,14 @@ def import_svg(
                                     rings=_ripple_ring_count(el))
             emit([(p, True) for p, _ in subs], True, m, st2, opacity)
             return
+        elif (method == "ripple_stitch" and style.get("-os-satin-guides") and len(subs) == 1
+              and not subs[0][1]):
+            # Ripple mit Satin-Führung (Säule mit Führungslinien-Markierung in derselben Gruppe)
+            lines = _satin_guided_ripple(_apply_mat(m, subs[0][0]), style["-os-satin-guides"], el,
+                                         svg_mpu, budget=ripple_budget)
+            if lines:
+                emit([(lines, False)], False, _IDENT, dict(style, **{"-os-mode": "ripple"}), opacity)
+                return
         elif method == "ripple_stitch" and len(subs) >= 2:
             # Ripple zwischen zwei Schienen (wie eine Satinsäule gezeichnet): Ink/Stitch legt
             # line_count Linien zwischen die Schienen und stickt sie im Zickzack am Stück
@@ -853,6 +1010,13 @@ def import_svg(
                     fo = FillObject(th, name="SVG-Fläche", geom=pg, angle=hints.get("angle", 0.0))
                     if hints.get("contour"):
                         fo.pattern = "kontur"
+                    if hints.get("circle"):  # Kreisfüllung um den Zielpunkt (sonst um die Flächenmitte)
+                        fo.pattern = "kreis"
+                        if hints.get("end_row_spacing"):
+                            fo.end_spacing = max(0.2, min(5.0, hints["end_row_spacing"]))
+                        if hints.get("center") is not None:
+                            cpt = to_mm(Point(hints["center"]))
+                            fo.radial_center = (cpt.x, cpt.y)
                     if hints.get("rings"):  # Ripple: Ringabstand aus Linienzahl und Formtiefe
                         from shapely.ops import polylabel
                         depth = pg.exterior.distance(polylabel(pg, tolerance=0.2))
