@@ -144,6 +144,16 @@ _TABLE: dict[str, tuple[str, str, str, str]] = {
         "Ningún objeto seleccionado.\nHaz clic en un elemento del lienzo o de la lista.",
     ),
     "lbl_obj_name": ("Bezeichnung", "Name", "Nom", "Nombre"),
+    "lbl_stop_after": ("Maschine hält danach an", "Machine stops afterwards", "La machine s’arrête ensuite",
+                       "La máquina se detiene después"),
+    "tip_stop_after": ("Für Applikationen: Nach diesem Objekt hält die Maschine an, zum Beispiel zum Auflegen "
+                       "oder Zuschneiden des Stoffs. In der Stickdatei steht dafür ein Farbwechsel.",
+                       "For appliqué: the machine stops after this object, for example to place or trim the "
+                       "fabric. The stitch file has a colour change there.",
+                       "Pour l’appliqué : la machine s’arrête après cet objet, par exemple pour poser ou découper "
+                       "le tissu. Le fichier de broderie contient un changement de couleur à cet endroit.",
+                       "Para aplicaciones: la máquina se detiene después de este objeto, por ejemplo para colocar o "
+                       "recortar la tela. El archivo de bordado tiene ahí un cambio de color."),
 
     # Unten: Simulator & Statusleiste
     "dock_bottom": ("Stich-Simulator && Näh-Player", "Stitch Simulator && Stitch Player", "Simulateur de Broderie", "Simulador de Bordado"),

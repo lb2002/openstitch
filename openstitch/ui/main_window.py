@@ -955,6 +955,13 @@ class MainWindow(QMainWindow):
                 btn_font.clicked.connect(lambda: self._edit_text_object(obj))
                 self.prop_layout.addRow(label + colon, btn_font)
 
+        # Maschinenhalt nach dem Objekt (Applikation: Stoff auflegen / zuschneiden)
+        cb_stop = QCheckBox()
+        cb_stop.setChecked(bool(getattr(obj, "stop_after", False)))
+        cb_stop.setToolTip(tr("tip_stop_after"))
+        cb_stop.toggled.connect(lambda v: self._set_obj_attr(obj, "stop_after", bool(v)))
+        self.prop_layout.addRow(tr("lbl_stop_after") + colon, cb_stop)
+
         self._updating_props = False
 
     def _set_obj_attr(self, obj: EmbObject, attr: str, value):

@@ -318,3 +318,28 @@ def test_meander_fill_is_one_simple_line_inside_and_imported_from_inkstitch(tmp_
     from openstitch.core.design import object_from_dict
     assert fo.zigzag_width == 4.0 and object_from_dict(fo.to_dict()).zigzag_width == 4.0
     d.build_plan()
+
+
+def test_svg_import_inkstitch_stop_after_keeps_applique_steps(tmp_path):
+    """Ink/Stitch „Stopp danach“ (Applikation): Platzierungslinie, Halt, Heftstich, Halt, Satin –
+    auch in gleicher Farbe je ein eigener Block (= Farbwechsel/Stopp im Maschinenformat), und das
+    Sortieren nach Farben schiebt nichts über einen Halt."""
+    from openstitch.core.design import object_from_dict
+    from openstitch.engine.pro_tools import import_svg
+    svg = tmp_path / "app.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkstitch="http://inkstitch.org/namespace" '
+        'width="100mm" height="100mm" viewBox="0 0 100 100">'
+        '<circle cx="50" cy="50" r="20" fill="none" stroke="#c00" stroke-width="0.3" inkstitch:stop_after="True"/>'
+        '<circle cx="50" cy="50" r="20" fill="none" stroke="#c00" stroke-width="0.3" inkstitch:stop_after="True"/>'
+        '<path d="M 30 50 A 20 20 0 1 0 70 50 A 20 20 0 1 0 30 50 M 33 50 A 17 17 0 1 0 67 50 A 17 17 0 1 0 33 50" '
+        'fill="none" stroke="#c00" stroke-width="0.3" inkstitch:satin_column="True"/>'
+        '<circle cx="80" cy="80" r="5" fill="#c00"/>'
+        '</svg>', encoding="utf-8")
+    d = import_svg(str(svg), target_width_mm=None, stroke_as_column=True, optimize_colors=True)
+    assert [o.stop_after for o in d.objects][:2] == [True, True]
+    assert not any(o.stop_after for o in d.objects[2:])
+    assert object_from_dict(d.objects[0].to_dict()).stop_after
+    plan = d.build_plan()
+    assert len(plan.blocks) == 3   # alles Rot, aber zwei Halte: drei Blöcke
+    assert all(b.thread.hex == plan.blocks[0].thread.hex for b in plan.blocks)

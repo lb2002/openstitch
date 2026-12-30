@@ -375,6 +375,8 @@ TABLE: dict[str, str] = {
     "opt_wellen": "Golven",
     "opt_kontur": "Contour",
     "opt_kreis": "Cirkel",
+    "lbl_stop_after": 'Machine stopt daarna',
+    "tip_stop_after": 'Voor applicaties: na dit object stopt de machine, bijvoorbeeld om de stof te plaatsen of bij te knippen. In het borduurbestand staat hier een kleurwissel.',
     "opt_maeander": "Meander",
     "opt_auto": "Automatisch",
     "opt_mitte": "Middenloop",

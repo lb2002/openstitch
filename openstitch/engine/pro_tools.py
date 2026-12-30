@@ -580,6 +580,8 @@ def _inkstitch_hints(el) -> dict:
         h["angle"] = 0.0
     if str(attrs.get("fill_underlay", "")).lower() == "false":
         h["no_underlay"] = True
+    if str(attrs.get("stop_after", "")).strip().lower() == "true":
+        h["stop_after"] = True  # Maschine hält danach an (z. B. Applikationsstoff auflegen)
     fm = {"0": "auto_fill", "1": "contour_fill", "2": "guided_fill", "3": "legacy_fill"}.get(
         str(attrs.get("fill_method", "")).strip(), attrs.get("fill_method"))
     h["method"] = fm
@@ -1064,6 +1066,8 @@ def import_svg(
             except ValueError:
                 zz = 0.0
             st2["-os-hints"] = {"satin": True}  # in Ink/Stitch als Satinsäule digitalisiert
+            if (style.get("-os-hints") or {}).get("stop_after"):
+                st2["-os-hints"]["stop_after"] = True
             if zz > 0:
                 st2["-os-hints"]["satin_spacing"] = zz
             # Unterlage, falls im Ink/Stitch-Dialog gewählt (fehlen die Angaben: unsere Automatik)
@@ -1109,7 +1113,14 @@ def import_svg(
         return affinity.scale(affinity.translate(geom, -cx, -cy), xfact=scale, yfact=scale, origin=(0, 0))
 
     d = Design(name="SVG_Import", fabric=fabric_by_id(fabric).id)
+    stop_from = None  # Ink/Stitch „Stopp danach“: gilt für das letzte Objekt des Elements
+
+    def mark_stop():
+        if stop_from is not None and len(d.objects) > stop_from:
+            d.objects[-1].stop_after = True
     for fill_rgb, fill_geom, stroke_rgb, lines, sw, cap, join, mode, hints in raw_items:
+        mark_stop()
+        stop_from = len(d.objects) if (hints or {}).get("stop_after") else None
         if fill_rgb is not None:  # SVG malt erst die Füllung, dann die Kontur
             th = nearest_thread(fill_rgb)
             for pg in polygons_of(clean(to_mm(fill_geom), 0.2)):
@@ -1143,7 +1154,7 @@ def import_svg(
                     d.objects.append(fo)
                     continue
                 typ, maxw = _fast_stroke_width(pg)
-                if (maxw <= 6.2 and pg.area < 450.0) or (hints.get("satin") and maxw <= 12.0):
+                if (maxw <= 6.2 and pg.area < 450.0) or (hints.get("satin") and maxw <= 20.0):
                     so = SatinObject(th, name="SVG-Satin", geom=pg)
                     if hints.get("satin_spacing"):  # in Ink/Stitch gewählte Dichte (z. B. lichter Zickzack)
                         so.spacing = max(0.2, min(3.0, round(hints["satin_spacing"], 2)))
@@ -1199,6 +1210,8 @@ def import_svg(
                 band = clean(unary_union([l.buffer(w_mm / 2.0, cap_style=cap, join_style=join) for l in mm_lines]), 0.05)
                 if not band.is_empty:
                     d.objects.append(SatinObject(th, name="SVG-Kontur (Satin)", geom=band))
+
+    mark_stop()
 
     if overlap_mm > 0 and len(d.objects) > 1:
         later_union = None
