@@ -520,6 +520,10 @@ def _satin_guided_ripple(pattern, guides, el, mm_per_unit: float, budget=None):
     from shapely.geometry import LineString as _LS
     mid = ((p0.real + p1.real) / 2, (p0.imag + p1.imag) / 2)
     pm = Point(mid)
+    if budget is not None:  # auch die Suche nach der nächsten Führung zählt
+        budget[0] -= sum(len(g[0]) + len(g[1]) for g in guides)
+        if budget[0] < 0:
+            raise ValueError("SVG ist zu komplex (zu viele Ripple-Linien).")
     a, b = min(guides, key=lambda g: min(_LS(g[0]).distance(pm), _LS(g[1]).distance(pm)))
     length = (_polyline_len(a) + _polyline_len(b)) / 2.0
     count = None
