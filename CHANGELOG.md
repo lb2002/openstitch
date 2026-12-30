@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.9
+
+### Speed
+- Hidden travel inside a fill (the path under rows that are not yet stitched) searched the whole open area every time. For very complex areas (more than 600 corners, for example cross-stitch charts with many islands) it now searches only the strip around the straight line in which a path of the allowed length can lie. Cross-stitch chart sample at 200 mm: 169 → 55 seconds.
+- Side effect: the path search gives up less often on such areas. Same sample: jumps 102 → 56, with about 1 % more stitches.
+- Simple areas are calculated exactly as before. 34 of the 36 Ink/Stitch samples give byte-identical files.
+
 ## v0.5.8
 
 ### Ink/Stitch import

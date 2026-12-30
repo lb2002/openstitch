@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.prepared import prep
 
 from .geom import (Pt, clean, dist, path_along_ring, polygons_of, resample_path, rotate_geom,
@@ -632,11 +632,21 @@ def _hidden_travel(rpoly, pending: list, a: Pt, b: Pt, stitch_len: float, rpoly_
     line = LineString([a, b])
     if dist(a, b) <= 1.2 or _covers_line(region, line, 0.02):
         return subdivide(a, b, stitch_len), 0.0
+    max_len = max(TRAVEL_MAX_MM, 3.0 * dist(a, b))
+    # Ein Weg von höchstens max_len liegt in der Ellipse um a und b, also nie weiter als max_len/2
+    # von der Geraden: nur diesen Streifen absuchen. Bei grossen Flächen mit vielen Inseln
+    # (Kreuzstich-Vorlagen) muss sonst jedes Mal die ganze offene Fläche eingerückt werden.
+    # (Wegsuche gibt bei mehr als 600 Ecken ohnehin auf). Kleine Flächen bleiben, wie sie sind.
+    import shapely
+    if shapely.get_num_coordinates(region) > 600:
+        corridor = line.buffer(max_len / 2.0 + 1.0, 8)
+        if not corridor.contains(box(*region.bounds)):  # Hüllrechteck: billiger Test
+            region = region.intersection(corridor)
     for part in polygons_of(region):
         if part.distance(Point(a)) < 0.05 and part.distance(Point(b)) < 0.05:
             # schmale Abschnitte (eine Reihe hoch) zerfallen bei grossem Randabstand: kleiner probieren
             for inset in (0.12, 0.05, 0.01):
-                tr = inner_path(part, a, b, stitch_len, inset=inset, max_len=max(TRAVEL_MAX_MM, 3.0 * dist(a, b)))
+                tr = inner_path(part, a, b, stitch_len, inset=inset, max_len=max_len)
                 if tr is not None:
                     return tr, 0.0
             break
