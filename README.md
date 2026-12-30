@@ -117,6 +117,24 @@ python -m venv .venv
 
 On first launch you are greeted by the official **OpenStitch emblem** in the hoop and an interactive **7-step in-app tour** (reopen any time with `F1`).
 
+### Option C: as a plugin for Claude Code or the ChatGPT desktop app
+OpenStitch comes with a plugin, so an AI assistant can digitize, check and export embroidery files for you. Everything runs on your own computer. You need **Python 3.10+** installed (`python3` on the command line).
+
+**Claude Code:**
+```bash
+claude plugin marketplace add lb2002/openstitch
+claude plugin install openstitch@openstitch
+```
+
+**ChatGPT desktop app / Codex:**
+```bash
+codex plugin marketplace add lb2002/openstitch
+codex plugin add openstitch@openstitch
+```
+Then restart the app. The plugin shows up as *OpenStitch Embroidery*.
+
+The first start sets up the engine in its own Python environment, which takes a few minutes. Until then the plugin offers a single tool, `openstitch_setup_status`, that shows the progress. When it is done, reconnect the server (Claude Code: `/mcp`; ChatGPT: restart the app). See [MCP_AND_CLI.md](MCP_AND_CLI.md) for the tools.
+
 ---
 
 ## 🗂️ Project layout

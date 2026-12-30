@@ -1,0 +1,18 @@
+{
+  "name": "openstitch",
+  "displayName": "OpenStitch Studio",
+  "version": "0.6.1",
+  "description": "Embroidery digitizing for AI agents: turn logos (PNG, JPG, SVG) into machine embroidery files (DST, PES, EXP, JEF, VP3, U01), edit objects, simulate the stitch-out and render 3D thread previews. Runs locally with the open-source OpenStitch engine.",
+  "author": { "name": "Linus Baumberger", "url": "https://github.com/lb2002" },
+  "homepage": "https://github.com/lb2002/openstitch",
+  "repository": "https://github.com/lb2002/openstitch",
+  "license": "AGPL-3.0-or-later",
+  "keywords": ["embroidery", "digitizing", "stitch", "dst", "pes", "exp", "mcp"],
+  "mcpServers": {
+    "openstitch": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/plugin/launch_mcp.py"],
+      "env": { "OPENSTITCH_PLUGIN_DATA": "${CLAUDE_PLUGIN_DATA}" }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "openstitch",
+  "description": "OpenStitch Studio: open-source embroidery digitizing tools for AI agents.",
+  "owner": { "name": "Linus Baumberger", "url": "https://github.com/lb2002" },
+  "plugins": [
+    {
+      "name": "openstitch",
+      "source": "./",
+      "description": "Digitize logos into machine embroidery files, simulate and preview the stitch-out.",
+      "category": "design",
+      "tags": ["embroidery", "digitizing", "mcp"]
+    }
+  ]
+}

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.1
+
+### Plugin for Claude Code and the ChatGPT desktop app
+- OpenStitch can now be installed straight from this repository as a plugin. Claude Code: `claude plugin marketplace add lb2002/openstitch`, then `claude plugin install openstitch@openstitch`. ChatGPT desktop app / Codex: `codex plugin marketplace add lb2002/openstitch`, then `codex plugin add openstitch@openstitch`.
+- The plugin starts the OpenStitch MCP server on your own computer. The first start sets up its own Python environment (about 5 minutes). Meanwhile a stand-in answers at once with a progress tool, so the app does not give up waiting.
+- A guide for the assistant (skill) explains the workflow: import or digitize, preview, virtual stitch-out, improve, export.
+- MCP: `openstitch_edit_object` can set "machine stops afterwards" (`stop_after`), and `openstitch_inspect` shows it.
+
 ## v0.6.0
 
 ### Appliqué: machine stops

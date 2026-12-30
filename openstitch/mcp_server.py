@@ -162,6 +162,7 @@ TOOLS: list[dict[str, Any]] = [
                 "catalog": {"type": "string", "description": "Optional thread catalog to snap color_hex to"},
                 "name": {"type": "string"},
                 "visible": {"type": "boolean"},
+                "stop_after": {"type": "boolean", "description": "Machine stops after this object (appliqué: place or trim the fabric). Written as a colour change."},
                 "translate_mm": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
                 "scale": {"type": "number"},
                 "rotate_deg": {"type": "number"},
@@ -414,6 +415,7 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> list[dict[str, Any]]:
             scale=args.get("scale"),
             rotate_deg=args.get("rotate_deg"),
             convert_kind=args.get("convert_kind"),
+            stop_after=args.get("stop_after"),
         )
         saved = _save_project_out(d, args["project_path"], args.get("out_path"))
         res = {"project": saved, "edited": edited}

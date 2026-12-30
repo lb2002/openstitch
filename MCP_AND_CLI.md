@@ -38,6 +38,17 @@ python -m openstitch.cli export logo.ostitch -o logo.dst --pdf logo_sheet.pdf
 
 ## 2. Connect to Claude Code / Claude Desktop / Antigravity (MCP)
 
+**Easiest: install the plugin** (Claude Code or the ChatGPT desktop app). It sets up its own Python environment on the first start:
+
+```bash
+claude plugin marketplace add lb2002/openstitch && claude plugin install openstitch@openstitch
+codex plugin marketplace add lb2002/openstitch && codex plugin add openstitch@openstitch
+```
+
+Plugin files: `.claude-plugin/` (Claude Code), `.codex-plugin/` and `.agents/plugins/marketplace.json` (ChatGPT / Codex), `plugin/launch_mcp.py` (starter, standard library only), `skills/openstitch-embroidery/` (workflow guide for the assistant). To use an existing checkout instead of the plugin's own environment, set `OPENSTITCH_PYTHON` to its Python (for example `.venv/Scripts/python.exe`).
+
+**Manual setup:**
+
 Add this MCP server entry (no extra packages needed beyond OpenStitch's `.venv`):
 
 ```json
