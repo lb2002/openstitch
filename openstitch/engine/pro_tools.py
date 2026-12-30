@@ -416,16 +416,18 @@ def _inkstitch_target_points(root, ids) -> dict:
             if len(parent) > 200000:
                 return {}
 
-    def ctm(el):
-        chain = []
-        while el is not None and len(chain) < 64:
-            chain.append(el)
-            el = parent.get(el)
-        m = _IDENT
-        for e in reversed(chain):
-            m = _mat_mul(m, _parse_transform(e.get("transform")))
-        return m
+    memo = {}
+
+    def ctm(el, depth=0):
+        if el is None or depth > 64:
+            return _IDENT
+        hit = memo.get(id(el))
+        if hit is None:
+            hit = _mat_mul(ctm(parent.get(el), depth + 1), _parse_transform((el.get("transform") or "")[:4096]))
+            memo[id(el)] = hit
+        return hit
     out = {}
+    seen = 0
     for el in root.iter():
         if not isinstance(el.tag, str):
             continue
@@ -437,13 +439,16 @@ def _inkstitch_target_points(root, ids) -> dict:
                 b = v.strip().lstrip("#")
         if not a or not b:
             continue
+        seen += 1
+        if seen > 20000:  # Budget: Verbindungslinien, nicht gefundene Ziele zählen
+            break
         for sym, obj in ((a, b), (b, a)):
             u = ids.get(sym)
+            if obj in out:
+                continue
             if u is not None and (u.get("href") or u.get(_XLINK_HREF) or "").strip() == "#inkstitch_target_point":
                 m = _mat_mul(ctm(u), (1.0, 0.0, 0.0, 1.0, _svg_len(u.get("x")), _svg_len(u.get("y"))))
                 out[obj] = _apply_mat(m, [(0.0, 0.0)])[0]
-        if len(out) > 10000:
-            break
     return out
 
 
@@ -476,19 +481,6 @@ def _polyline_len(pts) -> float:
     return sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
 
 
-def _point_at(pts, frac: float):
-    """Punkt bei Anteil frac (0..1) der Länge einer Polylinie."""
-    total = _polyline_len(pts)
-    want, acc = total * min(1.0, max(0.0, frac)), 0.0
-    for i in range(len(pts) - 1):
-        seg = math.dist(pts[i], pts[i + 1])
-        if acc + seg >= want and seg > 1e-12:
-            t = (want - acc) / seg
-            return (pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t)
-        acc += seg
-    return pts[-1]
-
-
 def _inkstitch_satin_guides(group, m) -> list:
     """Satinsäulen mit Führungslinien-Markierung direkt in der Gruppe: die zwei Schienen in
     Dokumentkoordinaten. Ink/Stitch stickt sie nicht, sondern legt die Ripple-Linie der Gruppe
@@ -505,10 +497,13 @@ def _inkstitch_satin_guides(group, m) -> list:
         if len(rails) < 2:
             continue
         mm = _mat_mul(m, _parse_transform(ch.get("transform")))
-        a, b = _apply_mat(mm, rails[0]), _apply_mat(mm, rails[1])
+        # Schienen auf höchstens 2000 Punkte begrenzen (Schutz gegen aufgeblähte Dateien)
+        a, b = (_apply_mat(mm, r[:: max(1, len(r) // 2000)] + ([r[-1]] if len(r) > 2000 else [])) for r in rails)
         if math.dist(a[0], b[0]) + math.dist(a[-1], b[-1]) > math.dist(a[0], b[-1]) + math.dist(a[-1], b[0]):
             b = list(reversed(b))
         out.append((a, b))
+        if len(out) >= 64:
+            break
     return out
 
 
@@ -521,8 +516,11 @@ def _satin_guided_ripple(pattern, guides, el, mm_per_unit: float, budget=None):
     p0, p1 = complex(*pattern[0]), complex(*pattern[-1])
     if abs(p1 - p0) < 1e-9:
         return None
+    import numpy as np
+    from shapely.geometry import LineString as _LS
     mid = ((p0.real + p1.real) / 2, (p0.imag + p1.imag) / 2)
-    a, b = min(guides, key=lambda g: min(math.dist(mid, q) for q in g[0] + g[1]))
+    pm = Point(mid)
+    a, b = min(guides, key=lambda g: min(_LS(g[0]).distance(pm), _LS(g[1]).distance(pm)))
     length = (_polyline_len(a) + _polyline_len(b)) / 2.0
     count = None
     try:
@@ -538,18 +536,26 @@ def _satin_guided_ripple(pattern, guides, el, mm_per_unit: float, budget=None):
         count, expo = None, 1.0
     count = max(2, min(400, count or 10))
     # Anfang der Ripple-Linie auf die nähere Schiene, sonst würde das Muster gespiegelt
-    if min(math.dist(pattern[0], q) for q in b) < min(math.dist(pattern[0], q) for q in a):
+    ps = Point(pattern[0])
+    if _LS(b).distance(ps) < _LS(a).distance(ps):
         a, b = b, a
     if str(_inkstitch_attr(el, "flip", "")).lower() == "true":
         a, b = list(reversed(a)), list(reversed(b))
     if budget is not None:
-        budget[0] -= count * len(pattern)
+        budget[0] -= count * len(pattern) + len(a) + len(b)
         if budget[0] < 0:
             raise ValueError("SVG ist zu komplex (zu viele Ripple-Linien).")
+
+    def sampler(rail):
+        arr = np.asarray(rail, float)
+        cum = np.concatenate(([0.0], np.cumsum(np.hypot(*np.diff(arr, axis=0).T))))
+        total = float(cum[-1]) or 1.0
+        return lambda t: (float(np.interp(t * total, cum, arr[:, 0])), float(np.interp(t * total, cum, arr[:, 1])))
+    at_a, at_b = sampler(a), sampler(b)
     path = []
     for k in range(count):
         t = (k / (count - 1)) ** expo
-        qa, qb = complex(*_point_at(a, t)), complex(*_point_at(b, t))
+        qa, qb = complex(*at_a(t)), complex(*at_b(t))
         f = (qb - qa) / (p1 - p0)
         line = [((qa + (complex(*p) - p0) * f).real, (qa + (complex(*p) - p0) * f).imag) for p in pattern]
         path.extend(line if k % 2 == 0 else line[::-1])
