@@ -58,3 +58,14 @@ def test_melco_dichte_nach_breite():
     assert auto_underlay_style(1.5, "woven") == "mitte"
     assert auto_underlay_style(1.5, "heavy") == "zickzack"
     assert auto_underlay_style(3.0, "light") == "zickzack"
+
+
+def test_template_rejected_when_rungs_run_along_the_stroke():
+    """Times-Bold-M: die Vorlage legte die Sprossen der dicken Diagonale fast längs zum Strich
+    (dicker, unruhiger Strich). So eine Vorlage wird verworfen, das Skelett übernimmt."""
+    from openstitch.engine.glyph_template import MIN_RUNG_ANGLE, _min_rung_angle
+    across = [((0.0, y), (-1.0, y), (1.0, y)) for y in [i * 0.4 for i in range(30)]]
+    along = [((0.0, y), (-0.3, y - 2.0), (0.3, y + 2.0)) for y in [i * 0.4 for i in range(30)]]
+    assert _min_rung_angle([across]) > 85
+    assert _min_rung_angle([across, along]) < MIN_RUNG_ANGLE
+    assert _min_rung_angle([along[:10]]) == 90.0  # kurze Säulen (Serifen, Fächer) zählen nicht

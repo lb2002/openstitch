@@ -28,6 +28,7 @@ FAITHFUL_SPILL = 0.12
 SERIFS_FROM_LOGO = True  # Profi-Schrift 1:1: fehlende Serifen/Füsschen des Logos als kurze Säulen
 STROKE_EVEN = 0.8    # dünne Striche mind. 80 % des Stamms (gestickt gleichmässiger)
 MIN_SATIN_W = 1.2   # mm: schmalere Satinsäulen wirken gestickt wie ein Steppstich
+MIN_RUNG_ANGLE = 45.0  # Grad: flacher zum Strich gestickt wirkt wie Längsfäden, dick und unruhig
 JOIN_TOL = 0.035      # Anteil der Buchstabenhöhe: Schienenpunkt liegt im Innern = Verbindungsstelle
 
 
@@ -240,6 +241,28 @@ def _align(poly, tunion, sx, sy, ox, oy):
         return sx, sy, ox, oy
 
 
+def _min_rung_angle(columns, min_rungs: int = 20) -> float:
+    """Kleinster Median-Winkel (Grad) zwischen Stichrichtung und Strichrichtung über alle Säulen
+    mit mindestens `min_rungs` Sprossen. 90 = quer zum Strich, 0 = längs."""
+    worst = 90.0
+    for col in columns:
+        cs = [c for c, _, _ in col]
+        if len(cs) < min_rungs:
+            continue
+        angs = []
+        for i in range(2, len(cs) - 2):
+            tx, ty = cs[i + 2][0] - cs[i - 2][0], cs[i + 2][1] - cs[i - 2][1]
+            _, L, R = col[i]
+            ux, uy = R[0] - L[0], R[1] - L[1]
+            tl, ul = math.hypot(tx, ty), math.hypot(ux, uy)
+            if tl < 1e-6 or ul < 1e-6:
+                continue
+            angs.append(math.degrees(math.acos(min(1.0, abs(tx * ux + ty * uy) / (tl * ul)))))
+        if angs:
+            worst = min(worst, _median(angs))
+    return worst
+
+
 def _fit_faithful(poly, glyph, spacing, check: bool = True, direct: bool = False):
     """Profi-Aufbau 1:1 übernehmen – so wie Profi-Stickschriften gebaut sind:
 
@@ -366,6 +389,8 @@ def _fit_faithful(poly, glyph, spacing, check: bool = True, direct: bool = False
         quads.append(bq)
     if not check:
         return columns, 1.0
+    if _min_rung_angle(columns) < MIN_RUNG_ANGLE:
+        return None  # Stiche lägen fast längs zum Strich (z. B. dicke M-Diagonale der Times)
     cov = unary_union(quads)
     coverage = cov.intersection(poly).area / poly.area
     spill = cov.difference(poly.buffer(0.3)).area / poly.area
@@ -536,6 +561,8 @@ def _fit(poly, glyph, spacing, check: bool = True):
         return None
     if not check:
         return columns, 1.0
+    if _min_rung_angle(columns) < MIN_RUNG_ANGLE:
+        return None  # Stiche lägen fast längs zum Strich (z. B. dicke M-Diagonale der Times)
     cov = unary_union(quads)
     coverage = cov.intersection(poly).area / poly.area
     spill = cov.difference(poly.buffer(0.3)).area / poly.area
