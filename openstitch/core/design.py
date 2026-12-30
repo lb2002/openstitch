@@ -175,7 +175,7 @@ class FillObject(EmbObject):
     EXTRA_FIELDS = ("radial_center",)
 
     PARAMS = (("angle", "Stichwinkel (°)", float, -180, 180, 5),
-              ("spacing", "Reihenabstand (mm)", float, 0.25, 1.5, 0.05),
+              ("spacing", "Reihenabstand (mm)", float, 0.25, 3.0, 0.05),
               ("stitch_len", "Stichlänge (mm)", float, 1.5, 7.0, 0.1),
               ("pattern", "Muster", ["standard", "diagonal", "ziegel", "wellen", "kontur"], 0, 0, 0),
               ("underlay", "Unterlage", bool, 0, 0, 0),

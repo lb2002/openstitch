@@ -12,6 +12,7 @@ Gelernt am Hoodie-Motiv vom Dez. 2026 (13 Versionen bis zur fertigen Datei):
 """
 from __future__ import annotations
 
+from shapely import STRtree
 from shapely.geometry import LineString, MultiLineString, Point
 from shapely.ops import linemerge, substring, unary_union
 
@@ -36,20 +37,27 @@ def remove_duplicates(lines: list[LineString], tol: float = DUP_TOL_MM,
                       min_len: float = DUP_MIN_MM) -> list[LineString]:
     """Abschnitte, die (fast) genau auf einer früheren Linie liegen, entfernen.
 
-    Kreuzungen bleiben: dort liegt eine Linie nur über ~2·tol auf der anderen."""
-    kept: list[LineString] = []
-    for ln in lines:
+    Kreuzungen bleiben: dort liegt eine Linie nur über ~2·tol auf der anderen.
+    Nur Nachbarn (räumlicher Index) werden verglichen: bei Hunderten Linien Sekunden statt Minuten."""
+    tree = STRtree(lines)
+    kept_of: list[list[LineString]] = [[] for _ in lines]
+    zone_of: list = [None] * len(lines)  # gepufferte behaltene Teile je Linie, einmal gerechnet
+    for i, ln in enumerate(lines):
         parts = [ln]
-        if kept:
-            near = unary_union(kept).buffer(tol, cap_style=2)
+        cand = [int(j) for j in tree.query(ln, predicate="dwithin", distance=tol) if j < i and kept_of[j]]
+        if cand:
+            for j in cand:
+                if zone_of[j] is None:
+                    zone_of[j] = unary_union(kept_of[j]).buffer(tol, cap_style=2)
+            near = unary_union([zone_of[j] for j in cand])
             inside = ln.intersection(near)
             dup = [g for g in lines_of(linemerge(lines_of(inside)) if not inside.is_empty else inside)
                    if g.length >= min_len]
             if dup:
                 rest = ln.difference(unary_union(dup).buffer(0.02, cap_style=2))
                 parts = [p for p in lines_of(rest) if p.length > 0.5]
-        kept.extend(parts)
-    return kept
+        kept_of[i] = parts
+    return [p for parts in kept_of for p in parts]
 
 
 def _end_dir(ln: LineString, at_end: bool, back: float = 0.8):
@@ -69,6 +77,7 @@ def snap_ends(lines: list[LineString], snap: float = SNAP_MM) -> list[LineString
     """Linienenden, die knapp vor einer anderen Linie aufhören oder knapp darüber hinausstehen,
     bündig auf diese Linie setzen."""
     out = list(lines)
+    tree = STRtree(lines)  # Enden wandern höchstens um `snap`: Nachbarn aus der Ausgangslage genügen
     for i in range(len(out)):
         for at_end in (False, True):
             ln = out[i]
@@ -76,7 +85,7 @@ def snap_ends(lines: list[LineString], snap: float = SNAP_MM) -> list[LineString
                 continue
             coords = list(ln.coords)
             p = Point(coords[-1] if at_end else coords[0])
-            others = [o for j, o in enumerate(out) if j != i]
+            others = [out[int(j)] for j in tree.query(p, predicate="dwithin", distance=3 * snap) if int(j) != i]
             if not others:
                 continue
             other = unary_union(others)
@@ -112,19 +121,21 @@ def snap_ends(lines: list[LineString], snap: float = SNAP_MM) -> list[LineString
 def split_at_nodes(lines: list[LineString], tol: float = 0.05) -> list[LineString]:
     """Linien an Abzweigungen (fremdes Ende auf der Linie) und Kreuzungen teilen."""
     ends = [Point(c) for ln in lines for c in (ln.coords[0], ln.coords[-1])]
+    end_tree, line_tree = STRtree(ends), STRtree(lines)
     out: list[LineString] = []
     for i, ln in enumerate(lines):
         cuts: set[float] = set()
         L = ln.length
-        for p in ends:
+        for k in end_tree.query(ln, predicate="dwithin", distance=tol):
+            p = ends[int(k)]
             if ln.distance(p) <= tol:
                 s = ln.project(p)
                 if 0.3 < s < L - 0.3:
                     cuts.add(round(s, 3))
-        for j, o in enumerate(lines):
-            if j == i:
+        for j in line_tree.query(ln, predicate="intersects"):
+            if int(j) == i:
                 continue
-            hit = ln.intersection(o)
+            hit = ln.intersection(lines[int(j)])
             for g in getattr(hit, "geoms", [hit]):
                 if g.geom_type == "Point":
                     s = ln.project(g)
