@@ -375,6 +375,7 @@ TABLE: dict[str, str] = {
     "opt_wellen": "Fale",
     "opt_kontur": "Kontur",
     "opt_kreis": "Okrąg",
+    "opt_maeander": "Meander",
     "opt_auto": "Automatycznie",
     "opt_mitte": "Przebieg środkiem",
     "opt_kante": "Przebieg krawędzią",

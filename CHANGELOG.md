@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.5.6
+
+### Fill
+- New fill pattern "maeander" (meander, also called stippling). One curved line fills the shape evenly at the row spacing, never crosses itself and ends where it started. Method: a random spanning tree over a grid of 2 × spacing, then one pass around the thickened tree, then smoothing. The same shape always gives the same line.
+- Optional zigzag along the meander line (`zigzag_width`), for the fur look of Ink/Stitch.
+- A shape too narrow for a meander gets a normal fill instead of nothing. Very large shapes use a coarser grid, so the calculation stays under about 5 seconds.
+
+### Ink/Stitch import
+- `fill_method="meander_fill"` becomes the meander pattern. The line spacing comes from `meander_scale_percent`, the zigzag from `zigzag_width_mm`, the stitch length from `running_stitch_length_mm`. Grumpy cat sample: thread 23 → 44 m (Ink/Stitch: 58 m), coverage of the Ink/Stitch result 87 → 89 %, and the fur now looks the same.
+
+### Checked
+- The robustness test for fills now also covers the circular and meander patterns: 400 random shapes, nothing stitched outside the shape.
+- Three samples that differed a lot from Ink/Stitch (guided fill, monochrome ripple, peacock) are artefacts of the Ink/Stitch reference files. There, Ink/Stitch stitched its own visible stitch plan preview as a second copy. For the peacock, our colour blocks match the first half of the Ink/Stitch file almost exactly (17,339 / 14,793 / 13,485 against 18,179 / 15,111 / 13,480 stitches).
+
 ## v0.5.5
 
 ### Ink/Stitch import: settings as the digitizer set them

@@ -172,14 +172,15 @@ class FillObject(EmbObject):
     knockout: bool = True
     direction: str = "fest"      # fest = ein Winkel; radial = je Lappen zur Spitze (Blatt, Blüte)
     radial_center: Any = None    # (x, y) in Objekt-Koordinaten, z. B. Stielansatz; None = automatisch
+    zigzag_width: Any = None     # Mäander: als Zickzack dieser Breite sticken (Fell-Look), None = einfache Linie
     end_spacing: Any = None      # Kreisfüllung: Reihenabstand am äusseren Rand (None = wie spacing)
     kind: str = "fill"
-    EXTRA_FIELDS = ("radial_center", "end_spacing")
+    EXTRA_FIELDS = ("radial_center", "end_spacing", "zigzag_width")
 
     PARAMS = (("angle", "Stichwinkel (°)", float, -180, 180, 5),
               ("spacing", "Reihenabstand (mm)", float, 0.25, 3.0, 0.05),
               ("stitch_len", "Stichlänge (mm)", float, 1.5, 7.0, 0.1),
-              ("pattern", "Muster", ["standard", "diagonal", "ziegel", "wellen", "kontur", "kreis"], 0, 0, 0),
+              ("pattern", "Muster", ["standard", "diagonal", "ziegel", "wellen", "kontur", "kreis", "maeander"], 0, 0, 0),
               ("underlay", "Unterlage", bool, 0, 0, 0),
               ("pull_comp", "Zugkompensation (mm)", float, 0.0, 1.0, 0.05),
               ("knockout", "Verdecktes nicht sticken", bool, 0, 0, 0),
@@ -191,6 +192,8 @@ class FillObject(EmbObject):
             d["radial_center"] = [float(self.radial_center[0]), float(self.radial_center[1])]
         if self.end_spacing is not None:
             d["end_spacing"] = float(self.end_spacing)
+        if self.zigzag_width:
+            d["zigzag_width"] = float(self.zigzag_width)
         return d
 
     def _radial_sectors(self, g):
@@ -340,7 +343,7 @@ class FillObject(EmbObject):
             ext = list(g.convex_hull.exterior.coords) if g.convex_hull.geom_type == "Polygon" else []
             if ext:
                 top_start = max(ext, key=lambda q: dist(q, hint))
-        if self.direction == "radial" and self.pattern not in ("kontur", "kreis"):
+        if self.direction == "radial" and self.pattern not in ("kontur", "kreis", "maeander"):
             # Jeder Lappen mit eigenem Winkel; reihum, damit die Wege kurz bleiben (kein Schnitt)
             secs = self._radial_sectors(g)
             top, cur_t = [], top_start
@@ -368,8 +371,14 @@ class FillObject(EmbObject):
                     end_sp = max(0.2, min(5.0, float(self.end_spacing))) * spacing / max(self.spacing, 1e-6)
                 except (TypeError, ValueError):
                     end_sp = None
+            zw = None
+            if self.pattern == "maeander" and self.zigzag_width:
+                try:
+                    zw = max(0.0, min(8.0, float(self.zigzag_width)))
+                except (TypeError, ValueError):
+                    zw = None
             top = fill_runs(top_geom, ang, spacing, self.stitch_len, self.pattern, start=top_start, center=center,
-                            end_spacing=end_sp)
+                            end_spacing=end_sp, zigzag_width=zw)
         # Unterlage und Weg zum Deckstich-Einstieg liegen unter dem Deckstich → verbinden statt trimmen
         under = [r for r in out if len(r) >= 2]
         if under and top:

@@ -245,3 +245,34 @@ def test_svg_import_inkstitch_running_and_satin_settings(tmp_path):
     assert abs(s.pull_comp - 0.5) < 1e-6 and abs(s.pull_pct - 10.0) < 1e-6
     assert s.underlay and s.underlay_style == "zickzack"
     d.build_plan()
+
+
+def test_meander_fill_is_one_simple_line_inside_and_imported_from_inkstitch(tmp_path):
+    """Mäanderfüllung: eine geschlossene Linie ohne Kreuzung, ganz in der Fläche, gleichmässig
+    verteilt; Ink/Stitch „meander fill“ wird zu diesem Muster (mit Zickzack-Breite)."""
+    from shapely.geometry import Point, box
+    from openstitch.core.design import FillObject
+    from openstitch.engine.fill import fill_runs, meander_fill_runs
+    from openstitch.engine.pro_tools import import_svg
+    g = Point(0, 0).buffer(25).difference(box(-4, -30, 4, 0))
+    runs = meander_fill_runs(g, 2.0, 2.5, start=(0, 25))
+    assert len(runs) == 1
+    line = LineString(runs[0])
+    assert line.is_simple and g.buffer(0.05).contains(line)
+    assert line.buffer(1.5).intersection(g).area / g.area > 0.85   # keine grossen Löcher
+    assert meander_fill_runs(g, 2.0, 2.5, start=(0, 25)) == runs     # gleiche Form, gleiche Linie
+    zz = meander_fill_runs(g, 2.0, 2.5, zigzag_width=3.0)
+    assert sum(len(r) for r in zz) > 3 * len(runs[0])
+    assert fill_runs(box(0, 0, 40, 1.4), 0, 2.0, 2.5, "maeander")    # zu schmal: normale Füllung
+    svg = tmp_path / "m.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkstitch="http://inkstitch.org/namespace" '
+        'width="60mm" height="60mm" viewBox="0 0 60 60"><path d="M 5 5 H 55 V 55 H 5 Z" fill="#c00" '
+        'inkstitch:fill_method="meander_fill" inkstitch:meander_scale_percent="80" '
+        'inkstitch:zigzag_width_mm="4"/></svg>', encoding="utf-8")
+    d = import_svg(str(svg), target_width_mm=None)
+    fo = d.objects[0]
+    assert isinstance(fo, FillObject) and fo.pattern == "maeander" and abs(fo.spacing - 1.0) < 1e-6
+    from openstitch.core.design import object_from_dict
+    assert fo.zigzag_width == 4.0 and object_from_dict(fo.to_dict()).zigzag_width == 4.0
+    d.build_plan()
