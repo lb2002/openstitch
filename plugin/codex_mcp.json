@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "openstitch": {
+      "command": "python3",
+      "args": ["./plugin/launch_mcp.py"],
+      "cwd": ".",
+      "startup_timeout_sec": 120,
+      "tool_timeout_sec": 900
+    }
+  }
+}

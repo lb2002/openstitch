@@ -141,6 +141,7 @@ def summarize_object(idx: int, obj: EmbObject) -> dict[str, Any]:
         "kind": obj.kind,
         "name": obj.name,
         "visible": obj.visible,
+        "stop_after": bool(getattr(obj, "stop_after", False)),
         "thread": obj.thread.to_dict(),
         "bounds_mm": [round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2)],
         "width_mm": round(x1 - x0, 2),
@@ -462,6 +463,7 @@ def op_edit_object(
     scale: float | None = None,
     rotate_deg: float | None = None,
     convert_kind: str | None = None,
+    stop_after: bool | None = None,
 ) -> dict[str, Any]:
     idx, obj = _resolve_object(design, selector)
 
@@ -492,6 +494,8 @@ def op_edit_object(
         obj.name = str(name)
     if visible is not None:
         obj.visible = bool(visible)
+    if stop_after is not None:
+        obj.stop_after = bool(stop_after)
     if color_hex is not None:
         obj.thread = _thread_from_spec(color_hex, catalog)
 

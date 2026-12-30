@@ -1,0 +1,26 @@
+{
+  "name": "openstitch",
+  "version": "0.6.1",
+  "description": "Embroidery digitizing: turn logos (PNG, JPG, SVG) into machine embroidery files (DST, PES, EXP, JEF, VP3, U01), edit objects, simulate the stitch-out and render 3D thread previews. Runs locally with the open-source OpenStitch engine.",
+  "author": { "name": "Linus Baumberger", "url": "https://github.com/lb2002" },
+  "homepage": "https://github.com/lb2002/openstitch",
+  "repository": "https://github.com/lb2002/openstitch",
+  "license": "AGPL-3.0-or-later",
+  "keywords": ["embroidery", "digitizing", "stitch", "dst", "pes", "exp", "melco", "mcp"],
+  "skills": "./skills/",
+  "mcpServers": "./plugin/codex_mcp.json",
+  "interface": {
+    "displayName": "OpenStitch Embroidery",
+    "shortDescription": "Digitize logos into embroidery files",
+    "longDescription": "Turn a logo or SVG into a machine embroidery file, check it with a virtual stitch-out, look at a 3D thread preview and export DST, PES, EXP, JEF, VP3 or U01. Everything runs on your computer with the open-source OpenStitch engine. The first start installs the engine (a few minutes).",
+    "developerName": "Linus Baumberger",
+    "category": "Design",
+    "capabilities": ["Interactive", "Write"],
+    "websiteURL": "https://github.com/lb2002/openstitch",
+    "defaultPrompt": [
+      "Digitize this logo at 90 mm wide for a polo shirt and export a DST file",
+      "Import this Ink/Stitch SVG and check it with a virtual stitch-out",
+      "Add the text \"Team 2027\" 10 mm high under the logo and export EXP for my Melco"
+    ]
+  }
+}
