@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Text
+- A letter template whose satin stitches would run almost along the stroke (thick diagonal of the Times Bold M and N) is rejected; the letter is built from its own shape instead. Industry audit, 12 mm serif text: 82.5 → 93.4 points (thread layers 5.3 → 4.3, needle nests 10 → 7); average over 48 designs 97.6 → 97.8. Unchanged on the 1008 hand-digitised Ink/Stitch letters.
+
 ## v0.5.2
 
 Measured on all 36 Ink/Stitch sample motifs (before 12).
