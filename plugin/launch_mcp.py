@@ -90,9 +90,10 @@ def install_env() -> int:
         os.makedirs(os.path.dirname(env_dir), exist_ok=True)
         venv.EnvBuilder(with_pip=True, clear=False).create(env_dir)
     log("Installiere OpenStitch und seine Bibliotheken (beim ersten Mal einige Minuten) ...")
-    cmd = [py, "-m", "pip", "install", "--disable-pip-version-check", "--upgrade", ROOT]
+    # -I und cwd im eigenen Datenordner: Module aus dem Arbeitsordner des Hosts werden nie geladen
+    cmd = [py, "-I", "-m", "pip", "install", "--disable-pip-version-check", "--upgrade", ROOT]
     # pip schreibt nach stdout: umleiten, damit ein MCP-Kanal sauber bliebe
-    r = subprocess.run(cmd, stdout=sys.stderr, stderr=sys.stderr, stdin=subprocess.DEVNULL)
+    r = subprocess.run(cmd, stdout=sys.stderr, stderr=sys.stderr, stdin=subprocess.DEVNULL, cwd=data_dir())
     if r.returncode != 0:
         log(f"Installation fehlgeschlagen (pip exit {r.returncode}).")
         return r.returncode
@@ -120,12 +121,12 @@ def start_background_install() -> None:
     with open(lock, "w", encoding="utf-8") as fh:
         fh.write(str(os.getpid()))
     out = open(logf, "w", encoding="utf-8")
-    kw: dict = {"stdin": subprocess.DEVNULL, "stdout": out, "stderr": out}
+    kw: dict = {"stdin": subprocess.DEVNULL, "stdout": out, "stderr": out, "cwd": data_dir()}
     if os.name == "nt":
         kw["creationflags"] = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED, NEW_GROUP, NO_WINDOW
     else:
         kw["start_new_session"] = True
-    subprocess.Popen([sys.executable, os.path.abspath(__file__), "--install", "--unlock"], **kw)
+    subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "--install", "--unlock"], **kw)
 
 
 def _setup_status_text() -> str:
@@ -198,7 +199,8 @@ def main() -> int:
                 except OSError:
                     pass
     py = os.environ.get("OPENSTITCH_PYTHON", "").strip()
-    if py and "${" not in py:
+    own_python = bool(py) and "${" not in py
+    if own_python:
         if not os.path.exists(py):
             log(f"OPENSTITCH_PYTHON zeigt auf {py}, das gibt es nicht.")
             return 1
@@ -207,10 +209,20 @@ def main() -> int:
         if py is None:
             start_background_install()
             return serve_setup_stub()
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    env = dict(os.environ)
     env.setdefault("QT_QPA_PLATFORM", "offscreen")  # Vorschaubilder ohne Fenster rendern
-    # Kindprozess erbt stdin/stdout: er spricht das MCP-Protokoll direkt mit dem Host
-    return subprocess.call([py, "-m", "openstitch.mcp_server"], env=env)
+    # Kindprozess erbt stdin/stdout: er spricht das MCP-Protokoll direkt mit dem Host.
+    # -I: der Arbeitsordner des Hosts (das Projekt des Nutzers) kommt nicht auf sys.path, ein dort
+    # liegendes openstitch/ oder json.py wird also nie geladen. -I übergeht PYTHONIOENCODING, daher -X utf8.
+    # Der Arbeitsordner bleibt, damit relative Pfade in Werkzeug-Aufrufen weiter stimmen.
+    cmd = [py, "-I", "-X", "utf8", "-m", "openstitch.mcp_server"]
+    if own_python:
+        # Eigene Python (z. B. die .venv eines Quellordners, oft ohne installiertes Paket): den
+        # Plugin-Ordner ausdrücklich als Quelle anhängen, nicht den Arbeitsordner.
+        cmd = [py, "-I", "-X", "utf8", "-c",
+               "import sys; sys.path.append(sys.argv[1]); sys.argv[1:] = []; "
+               "from openstitch.mcp_server import main; main()", ROOT]
+    return subprocess.call(cmd, env=env)
 
 
 if __name__ == "__main__":

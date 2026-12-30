@@ -58,3 +58,20 @@ def test_launcher_answers_at_once_while_the_install_runs(tmp_path):
     assert "installiert" in out[2]["result"]["content"][0]["text"]
     assert out[3]["error"]["code"] == -32601
     assert not (tmp_path / "venv").exists()  # keine zweite Installation gestartet
+
+
+def test_launcher_never_loads_modules_from_the_hosts_working_folder(tmp_path):
+    # Der Host startet den Server im Projektordner des Nutzers. Ein dort liegendes openstitch/
+    # darf nicht statt des echten Pakets geladen werden.
+    fake = tmp_path / "openstitch"
+    fake.mkdir()
+    (fake / "__init__.py").write_text("raise SystemExit('fremdes Modul geladen')\n", encoding="utf-8")
+    (tmp_path / "json.py").write_text("raise SystemExit('fremdes json geladen')\n", encoding="utf-8")
+    env = dict(os.environ, OPENSTITCH_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen")
+    init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "plugin", "launch_mcp.py")],
+                       input=json.dumps(init) + "\n", capture_output=True, text=True, encoding="utf-8",
+                       env=env, cwd=str(tmp_path), timeout=120)
+    out = [json.loads(line) for line in r.stdout.splitlines() if line.strip()]
+    assert out and out[0]["result"]["serverInfo"]["version"] == __version__, r.stderr[-500:]
