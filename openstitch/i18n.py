@@ -998,6 +998,7 @@ _TABLE.update({
     "opt_ziegel": ("Ziegel", "Brick", "Brique", "Ladrillo"),
     "opt_wellen": ("Wellen", "Waves", "Vagues", "Ondas"),
     "opt_kontur": ("Kontur", "Contour", "Contour", "Contorno"),
+    "opt_kreis": ("Kreis", "Circular", "Circulaire", "Circular"),
     # Satin-Unterlagen
     "opt_auto": ("Automatisch", "Automatic", "Automatique", "Automático"),
     "opt_mitte": ("Mittellauf", "Center walk", "Passage central", "Pasada central"),

@@ -19,7 +19,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.prepared import prep
 
 from .geom import (Pt, clean, dist, path_along_ring, polygons_of, resample_path, rotate_geom,
-                   lines_of, rotate_pt, subdivide)
+                   lines_of, resample_uniform, rotate_pt, subdivide)
 
 TRAVEL_MAX_MM = 80.0   # längster Innenweg statt Schnitt innerhalb einer Fläche
 COVERED_TRAVEL_MAX_MM = 250.0  # Wege, die der Deckstich später zudeckt
@@ -31,7 +31,99 @@ PATTERNS: dict[str, list[float]] = {
     "ziegel": [0.0, 0.5],                     # Ziegelmuster
     "wellen": [0.0, 0.25, 0.5, 0.75, 0.5, 0.25],
     "kontur": [0.0],                          # Organischer Kontur-Füllstich (folgt der Form!)
+    "kreis": [0.0],                           # Kreisfüllung: konzentrische Kreise um einen Mittelpunkt
 }
+
+
+def circular_fill_runs(geom, spacing: float = 0.8, stitch_len: float = 3.0, center: Pt | None = None,
+                       start: Pt | None = None, min_len: float = 0.5,
+                       end_spacing: float | None = None) -> list[list[Pt]]:
+    """Kreisfüllung (Ink/Stitch „circular fill“): Kreise im Reihenabstand um `center` (sonst um
+    die Flächenmitte), auf die Form zugeschnitten. Benachbarte Bögen werden direkt verbunden,
+    wenn das Verbindungsstück in der Form liegt; sonst beginnt ein neuer Lauf."""
+    from shapely.ops import linemerge
+    runs: list[list[Pt]] = []
+    cur = start
+    spacing = max(0.2, spacing)
+    for poly in polygons_of(clean(geom, 0.05)):
+        if center is not None:
+            c = center
+        else:
+            pc = poly.centroid if poly.contains(poly.centroid) else poly.representative_point()
+            c = (pc.x, pc.y)
+        cx, cy = c
+        R = max(dist(c, q) for q in poly.exterior.coords) + spacing
+        r0 = 0.0 if not poly.contains(Point(c)) else spacing * 0.5
+        r0 = max(r0, poly.exterior.distance(Point(c)) - spacing) if not poly.contains(Point(c)) else r0
+        # Radien: Abstand wächst (end_spacing) linear vom Mittelpunkt zum äussersten Rand
+        s1 = spacing if not end_spacing else max(0.2, end_spacing)
+        radii, r = [], r0
+        while r <= R + 1e-9 and len(radii) < 3000:
+            radii.append(r)
+            frac = 0.0 if R <= r0 else min(1.0, (r - r0) / (R - r0))
+            r += spacing + (s1 - spacing) * frac
+        ok = prep(poly.buffer(0.1))
+        # Für Wege am Rand: vereinfachte Kontur (fein gezeichnete Blätter hätten zu viele Ecken)
+        tpoly = poly.simplify(0.35, preserve_topology=True)
+        tpoly = tpoly if tpoly.geom_type == "Polygon" and not tpoly.is_empty else poly
+        arcs = []
+        for r in radii:
+            if r <= 1e-6:
+                continue
+            n = max(16, min(4000, int(2 * math.pi * r / 0.35)))
+            ring = LineString([(cx + r * math.cos(2 * math.pi * i / n), cy + r * math.sin(2 * math.pi * i / n))
+                               for i in range(n + 1)])
+            inter = ring.intersection(poly)
+            if inter.is_empty:
+                continue
+            if inter.geom_type == "MultiLineString":
+                inter = linemerge(inter)
+            # Stichlänge nach Krümmung: Sehne weicht höchstens 0.2 mm vom Kreis ab
+            step = max(0.8, min(stitch_len, math.sqrt(8.0 * r * 0.2)))
+            for ln in lines_of(inter):
+                if ln.length >= min_len:
+                    arcs.append((list(ln.coords), step))
+        if not arcs:
+            continue
+        ends = [(a[0][0], a[0][-1]) for a in arcs]
+        left = set(range(len(arcs)))
+        run: list[Pt] = []
+        while left:
+            if cur is None:
+                i = min(left, key=lambda j: math.hypot(ends[j][0][0] - cx, ends[j][0][1] - cy))
+                rev = False
+            else:
+                i, rev = min(((j, False) for j in left), key=lambda t: dist(cur, ends[t[0]][0]))
+                j2 = min(left, key=lambda j: dist(cur, ends[j][1]))
+                if dist(cur, ends[j2][1]) < dist(cur, ends[i][0]):
+                    i, rev = j2, True
+            left.discard(i)
+            a, step = arcs[i]
+            a = a[::-1] if rev else a
+            if dist(a[0], a[-1]) < 1e-6 and cur is not None:  # ganzer Kreis: am nächsten Punkt einsteigen
+                k = min(range(len(a) - 1), key=lambda q: dist(a[q], cur))
+                a = a[k:-1] + a[:k + 1]
+            a = resample_uniform(a, step)
+            gap = dist(run[-1], a[0]) if run else math.inf
+            via = None
+            if gap <= 1.0 or (gap <= 2.5 * max(spacing, s1) + 0.3 and ok.contains(LineString([run[-1], a[0]]))):
+                # bis 1 mm auch über eine kleine Kerbe im Rand: ein Stich statt eines Sprungfadens
+                via = subdivide(run[-1], a[0], stitch_len)
+            elif gap <= 150.0:  # Weg innen am Rand entlang zum nächsten Bogen (wie Ink/Stitch), statt Sprung
+                tr = inner_path(tpoly, run[-1], a[0], stitch_len, inset=0.15, max_len=max(8.0, 3.0 * gap))
+                if tr is not None:
+                    via = list(tr) if tr and dist(tr[-1], a[0]) < 1e-6 else list(tr) + [a[0]]
+            if via is not None:
+                run.extend(via)
+                run.extend(a[1:])
+            else:
+                if len(run) >= 2:
+                    runs.append(run)
+                run = list(a)
+            cur = run[-1]
+        if len(run) >= 2:
+            runs.append(run)
+    return runs
 
 
 def contour_fill_runs(geom, spacing: float = 0.45, stitch_len: float = 2.8,
@@ -550,13 +642,17 @@ def _section_order(secs: list[list[_Seg]], polys, start: Pt | None, spacing: flo
 
 def fill_runs(geom, angle: float = 45.0, spacing: float = 0.4, stitch_len: float = 3.5,
               pattern: str = "standard", start: Pt | None = None,
-              min_len: float = 1.0, hidden_travel: bool = True) -> list[list[Pt]]:
+              min_len: float = 1.0, hidden_travel: bool = True, center: Pt | None = None,
+              end_spacing: float | None = None) -> list[list[Pt]]:
     """Erzeugt Füllstich-Läufe. Jeder Lauf ist zusammenhängend; zwischen Läufen wird gesprungen.
 
     hidden_travel=False: für Unterlagen (werden ohnehin zugedeckt) – schneller, ohne die Suche nach
     verdeckten Wegen."""
     if pattern == "kontur":
         return contour_fill_runs(geom, spacing=spacing, stitch_len=min(stitch_len, 2.8), start=start)
+    if pattern == "kreis":
+        return circular_fill_runs(geom, spacing=spacing, stitch_len=min(stitch_len, 3.0), center=center, start=start,
+                                  end_spacing=end_spacing)
     pat = PATTERNS.get(pattern, PATTERNS["standard"])
     runs: list[list[Pt]] = []
     cur = start

@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.5.4
+
+### Ink/Stitch import
+- Satin columns marked as guide lines steer a ripple stitch and are no longer stitched themselves. The ripple line is laid onto every rung of its satin guide (spacing from `min_line_dist_mm` or `line_count`), as Ink/Stitch does. Ink/Stitch butterfly sample: 18 → 3 colour changes, 18 → 3 trims, coverage of the Ink/Stitch result 97 %.
+- Circular fill (`fill_method="circular_fill"`): concentric circles around the target point command (otherwise the middle of the shape), ring spacing growing from `row_spacing_mm` to `end_row_spacing_mm`. The stitch length follows the curvature (chord at most 0.2 mm off the circle). Arcs are joined by a path inside along the edge instead of jumps. Ink/Stitch poppy sample: thread 60 m (Ink/Stitch 55 m), coverage 98 %.
+- A line made of many pieces that follow each other in drawing order (for example an Inkscape pattern along a path) is stitched in one go; gaps up to 3 mm are bridged with a stitch. Butterfly thorn border: 545 pieces, jumps 71 → 6 (Ink/Stitch 5), jumps too short for scissors 25 → 1.
+
+### Fill
+- New fill pattern "kreis" (circular), with centre point and optional end spacing.
+
+### Fixed
+- A column ends flat, but its outline had round caps. Fills underneath were cut out in a half circle behind the column end, leaving bare fabric (19 % of that spot). The outline now ends flat like the stitches. Industry audit: tight satin curve 87 → 100, average 97.8 → 98.1.
+
 ## v0.5.3
 
 ### Text

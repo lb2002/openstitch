@@ -172,13 +172,14 @@ class FillObject(EmbObject):
     knockout: bool = True
     direction: str = "fest"      # fest = ein Winkel; radial = je Lappen zur Spitze (Blatt, Blüte)
     radial_center: Any = None    # (x, y) in Objekt-Koordinaten, z. B. Stielansatz; None = automatisch
+    end_spacing: Any = None      # Kreisfüllung: Reihenabstand am äusseren Rand (None = wie spacing)
     kind: str = "fill"
-    EXTRA_FIELDS = ("radial_center",)
+    EXTRA_FIELDS = ("radial_center", "end_spacing")
 
     PARAMS = (("angle", "Stichwinkel (°)", float, -180, 180, 5),
               ("spacing", "Reihenabstand (mm)", float, 0.25, 3.0, 0.05),
               ("stitch_len", "Stichlänge (mm)", float, 1.5, 7.0, 0.1),
-              ("pattern", "Muster", ["standard", "diagonal", "ziegel", "wellen", "kontur"], 0, 0, 0),
+              ("pattern", "Muster", ["standard", "diagonal", "ziegel", "wellen", "kontur", "kreis"], 0, 0, 0),
               ("underlay", "Unterlage", bool, 0, 0, 0),
               ("pull_comp", "Zugkompensation (mm)", float, 0.0, 1.0, 0.05),
               ("knockout", "Verdecktes nicht sticken", bool, 0, 0, 0),
@@ -188,6 +189,8 @@ class FillObject(EmbObject):
         d = super().to_dict()
         if self.radial_center is not None:
             d["radial_center"] = [float(self.radial_center[0]), float(self.radial_center[1])]
+        if self.end_spacing is not None:
+            d["end_spacing"] = float(self.end_spacing)
         return d
 
     def _radial_sectors(self, g):
@@ -337,7 +340,7 @@ class FillObject(EmbObject):
             ext = list(g.convex_hull.exterior.coords) if g.convex_hull.geom_type == "Polygon" else []
             if ext:
                 top_start = max(ext, key=lambda q: dist(q, hint))
-        if self.direction == "radial" and self.pattern != "kontur":
+        if self.direction == "radial" and self.pattern not in ("kontur", "kreis"):
             # Jeder Lappen mit eigenem Winkel; reihum, damit die Wege kurz bleiben (kein Schnitt)
             secs = self._radial_sectors(g)
             top, cur_t = [], top_start
@@ -354,7 +357,19 @@ class FillObject(EmbObject):
                     cur_t = rs[-1][-1]
             top = join_covered_runs(top, g.buffer(0.15)) if len(top) > 1 else top
         else:
-            top = fill_runs(top_geom, ang, spacing, self.stitch_len, self.pattern, start=top_start)
+            center = None
+            if self.pattern == "kreis" and self.radial_center is not None:  # Objekt- → Weltkoordinaten
+                ta, tb, tc, td, te, tf = self.transform
+                cx, cy = self.radial_center
+                center = (ta * cx + tb * cy + te, tc * cx + td * cy + tf)
+            end_sp = None
+            if self.pattern == "kreis" and self.end_spacing:
+                try:
+                    end_sp = max(0.2, min(5.0, float(self.end_spacing))) * spacing / max(self.spacing, 1e-6)
+                except (TypeError, ValueError):
+                    end_sp = None
+            top = fill_runs(top_geom, ang, spacing, self.stitch_len, self.pattern, start=top_start, center=center,
+                            end_spacing=end_sp)
         # Unterlage und Weg zum Deckstich-Einstieg liegen unter dem Deckstich → verbinden statt trimmen
         under = [r for r in out if len(r) >= 2]
         if under and top:
@@ -485,6 +500,10 @@ class RunObject(EmbObject):
         if not lines:
             for p in polygons_of(g):
                 lines.append(LineString(p.exterior.coords))
+        if len(lines) > 1 and not self.redwork:
+            chain = _doc_order_chain(lines, max_gap=3.0)
+            if chain is not None:  # eine Kette in Zeichenreihenfolge (z. B. Dornenrand aus vielen Stücken)
+                lines = [LineString(chain)]
         if len(lines) > 1 or (self.redwork and lines):
             # Linien-Netz (Umrisszeichnung, SVG-Konturen): verbundene Linien in einem Zug,
             # Verbindungen doppelt statt Sprung + Schnitt
@@ -549,8 +568,11 @@ class ColumnObject(EmbObject):
         return g.buffer(self.width * m_scale(self.transform) / 2.0).bounds
 
     def footprint(self):
+        # Flache Enden wie die Stiche: runde Kappen hätten die Füllung darunter an den Enden
+        # ausgespart, ohne dass dort Säulenstiche liegen (nackter Stoff hinter dem Säulenende).
         g = self.world_geom()
-        return None if g is None or g.is_empty else g.buffer(self.width * m_scale(self.transform) / 2.0)
+        return None if g is None or g.is_empty else g.buffer(self.width * m_scale(self.transform) / 2.0,
+                                                              cap_style=2, join_style=1)
 
     def runs(self, start=None):
         from ..engine.column import column_runs
@@ -647,6 +669,29 @@ for _cls in (FillObject, SatinObject, RunObject, ColumnObject):
     def _to_dict(self, _orig=_orig):
         return _geom_dict(self, _orig(self))
     _cls.to_dict = _to_dict
+
+
+def _doc_order_chain(lines, max_gap: float = 3.0):
+    """Liegen die Teilstücke einer Linie in Zeichenreihenfolge als Kette hintereinander (jede
+    Lücke höchstens max_gap mm, z. B. ein Muster-entlang-Pfad aus Hunderten Stücken), dann als
+    eine Linie, Lücken mit einem Stich überbrückt (wie Ink/Stitch: kurze Sprünge werden Stiche).
+    Sonst None."""
+    if len(lines) < 2 or len(lines) > 20000:
+        return None
+    first = list(lines[0].coords)
+    second = list(lines[1].coords)
+    # Richtung des ersten Stücks so, dass sein Ende am zweiten liegt
+    if min(dist(first[0], second[0]), dist(first[0], second[-1])) < min(dist(first[-1], second[0]), dist(first[-1], second[-1])):
+        first = first[::-1]
+    out = first
+    for ln in lines[1:]:
+        c = list(ln.coords)
+        if dist(out[-1], c[-1]) < dist(out[-1], c[0]):
+            c = c[::-1]
+        if dist(out[-1], c[0]) > max_gap:
+            return None
+        out.extend(c if dist(out[-1], c[0]) > 1e-6 else c[1:])
+    return out if len(out) >= 2 else None
 
 
 def color_sorted(objects: list[EmbObject]) -> list[EmbObject]:
