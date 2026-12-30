@@ -32,6 +32,7 @@ def fabric_group(fab_id: str) -> str:
 IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
 KNOCKOUT_OVERLAP = 1.0      # mm: so weit läuft die Füllung unter dem Objekt darüber weiter
+_COVER_BUF: list = [None]  # (Fläche, gepufferte Teile) des letzten _travel_inside
 KNOCKOUT_MIN_AREA = 4.0     # mm²: kleinere verdeckte Stellen lohnen das Zerschneiden nicht
 
 
@@ -216,7 +217,13 @@ class FillObject(EmbObject):
             g = clean(g.difference(hidden))
             if g is None or g.is_empty:
                 return []
-        parts = polygons_of(g)
+        # Fläche praktisch null (entartete Splitter aus Importen): nichts zu sticken. Sonst wachsen
+        # Zugausgleich und Reihenenden aus dem Nichts mehrere Millimeter über die Form hinaus.
+        parts = [pg for pg in polygons_of(g) if pg.area > 1e-3]
+        if not parts:
+            return []
+        if len(parts) == 1:
+            g = parts[0]
         if len(parts) > 1 and self.direction != "radial":
             # Inseln einzeln fertig sticken (Unterlage + Deckstich), dann zur nächsten springen.
             # Erst alle Unterlagen und dann alle Deckstiche hiesse: zweimal über jede Lücke
@@ -1160,7 +1167,11 @@ class Design:
         """Steppstich-Weg innerhalb der Flächen derselben Farbe von a nach b (oder None)."""
         from ..engine.fill import inner_path
         pa, pb = Point(a), Point(b)
-        for poly in polygons_of(cover.buffer(0.2)):
+        cache = _COVER_BUF[0]
+        if cache is None or cache[0] is not cover:  # dieselbe Fläche für viele Wege: einmal puffern
+            cache = (cover, polygons_of(cover.buffer(0.2)))
+            _COVER_BUF[0] = cache
+        for poly in cache[1]:
             if poly.distance(pa) < 0.8 and poly.distance(pb) < 0.8:  # Zugausgleich ragt etwas über die Form
                 path = inner_path(poly, a, b, 2.0, inset=0.25, max_len=self.TRAVEL_ON_TOP_MAX)
                 if path and len(path) >= 2:

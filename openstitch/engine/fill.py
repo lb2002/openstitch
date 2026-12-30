@@ -19,7 +19,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.prepared import prep
 
 from .geom import (Pt, clean, dist, path_along_ring, polygons_of, resample_path, rotate_geom,
-                   rotate_pt, subdivide)
+                   lines_of, rotate_pt, subdivide)
 
 TRAVEL_MAX_MM = 80.0   # längster Innenweg statt Schnitt innerhalb einer Fläche
 COVERED_TRAVEL_MAX_MM = 250.0  # Wege, die der Deckstich später zudeckt
@@ -224,25 +224,32 @@ _INNER_CACHE: dict = {}
 
 
 def _inner_parts(poly, inset: float):
-    """Je Form einmal: eingerückte Teile mit vorbereiteter Prüffläche und vereinfachten Kanten.
-    inner_path wird pro Objekt oft für dieselbe Form gerufen (jeder Übergang zwischen Abschnitten)."""
-    import shapely
-    key = (id(poly), inset)
+    """Je Form einmal: die eingerückten Teile. Prüffläche und vereinfachte Kanten rechnet
+    _inner_part_prep erst für den Teil, der wirklich gebraucht wird (Kreuzstich-Motive haben
+    Dutzende Inseln je Form). inner_path wird pro Objekt oft für dieselbe Form gerufen."""
+    # Schlüssel nach Inhalt: dieselbe Form kommt oft als neues Objekt (pro Übergang neu gebaut)
+    key = (poly.wkb, inset)
     hit = _INNER_CACHE.get(key)
-    if hit is not None and hit[0] is poly:
-        return hit[1]
+    if hit is not None:
+        return hit
     area = poly.buffer(-inset, join_style=2)
     if area.is_empty:
         area = poly
-    parts = []
-    for pg in polygons_of(area):
-        ok = pg.buffer(0.02)
-        shapely.prepare(ok)
-        parts.append((pg, ok, pg.simplify(0.12, preserve_topology=True), pg.simplify(0.3, preserve_topology=True)))
+    parts = [[pg, None] for pg in polygons_of(area)]
     if len(_INNER_CACHE) > 64:
         _INNER_CACHE.clear()
-    _INNER_CACHE[key] = (poly, parts)
+    _INNER_CACHE[key] = parts
     return parts
+
+
+def _inner_part_prep(part):
+    import shapely
+    if part[1] is None:
+        pg = part[0]
+        ok = pg.buffer(0.02)
+        shapely.prepare(ok)
+        part[1] = (ok, pg.simplify(0.12, preserve_topology=True), pg.simplify(0.3, preserve_topology=True))
+    return part[0], *part[1]
 
 
 def inner_path(poly: Polygon, a: Pt, b: Pt, stitch_len: float, inset: float = 0.2,
@@ -266,7 +273,7 @@ def inner_path(poly: Polygon, a: Pt, b: Pt, stitch_len: float, inset: float = 0.
     ib = min(range(len(parts)), key=lambda k: parts[k][0].distance(pb), default=None)
     if ia is None or ia != ib:
         return None
-    part_a, ok_area, simp_fine, simp_coarse = parts[ia]
+    part_a, ok_area, simp_fine, simp_coarse = _inner_part_prep(parts[ia])
     if part_a.distance(pa) > 1.2 or part_a.distance(pb) > 1.2:
         return None
     a2 = a if part_a.contains(pa) else tuple(nearest_points(part_a, pa)[0].coords[0])
@@ -378,6 +385,22 @@ def _section_poly(sec: list[_Seg], spacing: float):
     return p
 
 
+def _covers_line(region, line, tol: float) -> bool:
+    """Wie region.buffer(tol).contains(line), aber ohne die ganze Fläche zu puffern: nur die
+    Stücke der Linie ausserhalb werden abgetastet (bei grossen Flächen hundertfach schneller)."""
+    if region.is_empty:
+        return False
+    out = line.difference(region)
+    if out.is_empty:
+        return True
+    for piece in lines_of(out):
+        n = max(2, min(400, int(piece.length / 0.05) + 2))
+        for k in range(n):
+            if region.distance(piece.interpolate(k / (n - 1), normalized=True)) > tol:
+                return False
+    return True
+
+
 def _hidden_travel(rpoly, pending: list, a: Pt, b: Pt, stitch_len: float, rpoly_in=None,
                    buffered: bool = False):
     """Weg von a nach b, der möglichst unter noch nicht gestickten Abschnitten liegt.
@@ -396,7 +419,7 @@ def _hidden_travel(rpoly, pending: list, a: Pt, b: Pt, stitch_len: float, rpoly_
     core = unary_union(pending if buffered else [p.buffer(0.15) for p in pending]).intersection(rpoly_in)
     region = unary_union([core, disks])
     line = LineString([a, b])
-    if dist(a, b) <= 1.2 or region.buffer(0.02).contains(line):
+    if dist(a, b) <= 1.2 or _covers_line(region, line, 0.02):
         return subdivide(a, b, stitch_len), 0.0
     for part in polygons_of(region):
         if part.distance(Point(a)) < 0.05 and part.distance(Point(b)) < 0.05:

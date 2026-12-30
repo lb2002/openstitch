@@ -1,9 +1,18 @@
 # Changelog
 
-## Unreleased
+## v0.5.3
 
 ### Text
 - A letter template whose satin stitches would run almost along the stroke (thick diagonal of the Times Bold M and N) is rejected; the letter is built from its own shape instead. Industry audit, 12 mm serif text: 82.5 → 93.4 points (thread layers 5.3 → 4.3, needle nests 10 → 7); average over 48 designs 97.6 → 97.8. Unchanged on the 1008 hand-digitised Ink/Stitch letters.
+
+### Speed
+- Hidden travel in fills with many islands (cross-stitch charts) prepares only the island it uses, recognises the same shape again by its contents, and checks straight connections without buffering the whole area: Ink/Stitch cross-stitch sample 100 s → 54 s, with identical stitches, jumps and trims.
+
+### Fixed
+- A sliver shape with practically no area (left over from some imports) no longer produces stitches up to 3 mm outside the shape; it is skipped. Found by the random shape test.
+
+### Checked
+- All 36 Ink/Stitch sample motifs, each imported in three more variants (25, 60 and 200 mm, without satin columns, colour optimisation, overlap): no crash. Three motifs contain nothing stitchable; Ink/Stitch reports the same.
 
 ## v0.5.2
 
