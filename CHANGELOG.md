@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.6.2
 
 ### Stitching
-- Circular fill in jagged shapes (leaves): when no path inside the shape connects two arcs, the thread now runs just inside the edge, as the normal fill already does, instead of jumping. Ink/Stitch poppy sample: one jump less. No other sample changes.
+- Circular fill in jagged shapes (leaves): when no path inside the shape connects two arcs, the thread now runs just inside the edge, as the normal fill already does, instead of jumping.
+- Circular fill starts where the needle enters and, if that is shorter, runs backwards, so it ends near the next object of the same colour.
+- Ink/Stitch poppy sample: 15 → 13 jumps. Butterfly sample: slightly less thread. All other samples unchanged.
 
 ## v0.6.1
 
