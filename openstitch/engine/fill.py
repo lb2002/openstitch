@@ -178,6 +178,10 @@ def circular_fill_runs(geom, spacing: float = 0.8, stitch_len: float = 3.0, cent
         # Für Wege am Rand: vereinfachte Kontur (fein gezeichnete Blätter hätten zu viele Ecken)
         tpoly = poly.simplify(0.35, preserve_topology=True)
         tpoly = tpoly if tpoly.geom_type == "Polygon" and not tpoly.is_empty else poly
+        rings_in = []
+        for ip in polygons_of(poly.buffer(-0.25)):
+            rings_in.append(ip.exterior)
+            rings_in.extend(ip.interiors)
         arcs = []
         for r in radii:
             if r <= 1e-6:
@@ -223,6 +227,10 @@ def circular_fill_runs(geom, spacing: float = 0.8, stitch_len: float = 3.0, cent
                 via = subdivide(run[-1], a[0], stitch_len)
             elif gap <= 150.0:  # Weg innen am Rand entlang zum nächsten Bogen (wie Ink/Stitch), statt Sprung
                 tr = inner_path(tpoly, run[-1], a[0], stitch_len, inset=0.15, max_len=max(8.0, 3.0 * gap))
+                if tr is None and rings_in:
+                    # Gezackte Blätter: der Weg innen herum ist zu verwinkelt, dann knapp innerhalb
+                    # der Kante entlang (wie die normale Füllung) statt eines Sprungs
+                    tr = _travel(poly, ok, rings_in, run[-1], a[0], stitch_len)
                 if tr is not None:
                     via = list(tr) if tr and dist(tr[-1], a[0]) < 1e-6 else list(tr) + [a[0]]
             if via is not None:

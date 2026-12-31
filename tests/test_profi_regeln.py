@@ -107,3 +107,22 @@ def test_contour_fill_starts_at_entry_and_ends_at_next_object():
     assert f._exit_hint == (10.5, 0.0)
     runs = f.runs((0, -10))
     assert Point(runs[-1][-1]).distance(Point(10.5, 0)) < 1.5
+
+
+def test_circular_fill_starts_at_the_entry():
+    """Kreisfüllung beginnt beim Einstieg (vorher am entferntesten Punkt vom nächsten Objekt, dann
+    lief der Weg dorthin oft als Sprung) und endet nie weiter weg vom nächsten Objekt als ohne."""
+    from shapely.geometry import LineString, Point, box
+    from openstitch.core.design import Design, FillObject, RunObject
+    from openstitch.core.stitchplan import Thread
+    red = Thread((204, 0, 0), "Rot")
+    g = box(0, 0, 30, 12)
+    nxt = RunObject(red, geom=LineString([(-1, 6), (-10, 6)]), keep_direction=True)
+    for entry in ((15, 13), (31, 6)):
+        f = FillObject(red, geom=g, pattern="kreis", underlay=False, radial_center=(15, 6))
+        plain = f.runs(entry)
+        f._exit_hint = Design._exit_hint(f, [nxt])
+        runs = f.runs(entry)
+        assert Point(runs[0][0]).distance(Point(entry)) <= Point(plain[0][0]).distance(Point(entry)) + 0.5 or \
+            Point(runs[0][0]).distance(Point(entry)) < 3.0
+        assert Point(runs[-1][-1]).distance(Point(-1, 6)) <= Point(plain[-1][-1]).distance(Point(-1, 6)) + 0.5

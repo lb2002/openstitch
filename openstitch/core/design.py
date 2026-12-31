@@ -382,14 +382,30 @@ class FillObject(EmbObject):
                 except (TypeError, ValueError):
                     zw = None
             inner_out = self.pattern == "kontur" and hint is not None
+            kstart = top_start
+            if self.pattern == "kreis":
+                # Kreisfüllung: beim Einstieg beginnen (die Bögen laufen von dort weiter); ob sie
+                # besser rückwärts läuft, entscheidet sich unten anhand des Ausstiegs
+                u0 = [r for r in out if len(r) >= 2]
+                kstart = u0[-1][-1] if u0 else (cur if cur is not None else top_start)
             top = fill_runs(top_geom, ang, spacing, self.stitch_len, self.pattern,
-                            start=hint if inner_out else top_start, center=center,
+                            start=hint if inner_out else kstart, center=center,
                             end_spacing=end_sp, zigzag_width=zw)
             if inner_out and top:
                 # Konturfüllung endet sonst in der Mitte, weit weg vom nächsten Objekt (Sprung).
                 # Von innen nach aussen gestickt (wie Ink/Stitch „innen nach aussen“) endet sie am
                 # Rand beim nächsten Objekt; der Einstieg innen liegt unter der eigenen Füllung.
                 top = [list(reversed(r)) for r in reversed(top)]
+            elif self.pattern == "kreis" and hint is not None and top:
+                # Die Kreisfüllung endet, wo die Bögen gerade aufhören. Rückwärts gestickt sieht sie
+                # gleich aus; so herum, dass Ein- und Ausstieg zusammen am kürzesten sind (Sprünge).
+                under0 = [r for r in out if len(r) >= 2]
+                ref = under0[-1][-1] if under0 else cur
+                if ref is not None:
+                    fwd = dist(ref, top[0][0]) + dist(top[-1][-1], hint)
+                    bwd = dist(ref, top[-1][-1]) + dist(top[0][0], hint)
+                    if bwd + 0.5 < fwd:
+                        top = [list(reversed(r)) for r in reversed(top)]
         # Unterlage und Weg zum Deckstich-Einstieg liegen unter dem Deckstich → verbinden statt trimmen
         under = [r for r in out if len(r) >= 2]
         if under and top:

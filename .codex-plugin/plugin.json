@@ -1,6 +1,6 @@
 {
   "name": "openstitch",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Embroidery digitizing: turn logos (PNG, JPG, SVG) into machine embroidery files (DST, PES, EXP, JEF, VP3, U01), edit objects, simulate the stitch-out and render 3D thread previews. Runs locally with the open-source OpenStitch engine.",
   "author": { "name": "Linus Baumberger", "url": "https://github.com/lb2002" },
   "homepage": "https://github.com/lb2002/openstitch",
